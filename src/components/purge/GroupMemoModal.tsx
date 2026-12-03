@@ -184,16 +184,16 @@ export function GroupMemoModal({
       role="dialog"
       aria-modal="true"
       aria-labelledby="memo-card-title"
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/65 p-3 backdrop-blur-sm sm:p-4"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-3 backdrop-blur-sm sm:p-4"
       onClick={(e) => {
         if (e.target === e.currentTarget && !isRunning) {
           onClose()
         }
       }}
     >
-      <div className="relative flex max-h-[90dvh] w-full max-w-lg min-w-0 flex-col overflow-hidden rounded-3xl border border-primary-300/30 bg-background-100 shadow-2xl">
+      <div className="relative flex max-h-[90dvh] w-full max-w-lg min-w-0 flex-col overflow-hidden rounded-3xl border border-zinc-800 bg-zinc-900 shadow-2xl">
         {/* Top Header */}
-        <div className="flex min-w-0 items-start justify-between gap-3 border-b border-primary-300/20 px-4 py-4 sm:px-6 sm:py-5">
+        <div className="flex min-w-0 items-start justify-between gap-3 border-b border-zinc-800 px-4 py-4 sm:px-6 sm:py-5">
           <div className="flex min-w-0 flex-1 items-center gap-3">
             <Avatar
               name={group.title}
@@ -204,16 +204,16 @@ export function GroupMemoModal({
             <div className="min-w-0 flex-1">
               <h2
                 id="memo-card-title"
-                className="line-clamp-2 break-words font-heading text-xl text-text-950 sm:text-2xl"
+                className="line-clamp-2 break-words font-heading text-xl text-zinc-50 sm:text-2xl"
               >
                 {group.title}
               </h2>
-              <div className="mt-1 flex flex-wrap items-center gap-1.5 text-xs text-text-700">
-                <span className="rounded-full bg-primary-100 px-2.5 py-0.5 font-medium text-text-900">
+              <div className="mt-1 flex flex-wrap items-center gap-1.5 text-xs text-zinc-400">
+                <span className="rounded-full bg-zinc-800 px-2.5 py-0.5 font-medium text-zinc-200">
                   {KIND_LABELS[group.kind]}
                 </span>
                 {group.isArchived && (
-                  <span className="inline-flex items-center gap-1 rounded-full border border-amber-500/35 bg-amber-500/15 px-2 py-0.5 font-medium text-amber-700 dark:text-amber-300">
+                  <span className="inline-flex items-center gap-1 rounded-full border border-amber-500/30 bg-amber-500/15 px-2 py-0.5 font-medium text-amber-300">
                     <Archive className="size-3" />
                     Archived
                   </span>
@@ -225,7 +225,7 @@ export function GroupMemoModal({
                   </span>
                 )}
                 {group.username && <span className="break-all">@{group.username}</span>}
-                <span className="font-mono text-[11px] text-text-600">ID: {group.id}</span>
+                <span className="font-mono text-[11px] text-zinc-500">ID: {group.id}</span>
               </div>
             </div>
           </div>
@@ -235,7 +235,7 @@ export function GroupMemoModal({
             disabled={isRunning}
             onClick={onClose}
             aria-label="Close group memo card"
-            className="shrink-0 rounded-xl p-2 text-text-600 transition hover:bg-background-200 hover:text-text-950 disabled:cursor-not-allowed disabled:opacity-35"
+            className="shrink-0 rounded-xl p-2 text-zinc-400 transition hover:bg-zinc-800 hover:text-zinc-100 disabled:cursor-not-allowed disabled:opacity-35"
           >
             <X className="size-5" />
           </button>
@@ -245,13 +245,13 @@ export function GroupMemoModal({
         <div className="min-w-0 flex-1 space-y-4 overflow-y-auto overflow-x-hidden px-4 py-5 sm:space-y-5 sm:px-6 sm:py-6">
           {/* Counting State */}
           {snapshot.phase === 'counting' && (
-            <div className="flex flex-col items-center justify-center gap-3 rounded-2xl border border-primary-300/20 bg-background-50 px-4 py-8 text-center">
-              <DashRing className="size-9 text-accent-500" />
+            <div className="flex flex-col items-center justify-center gap-3 rounded-2xl border border-zinc-800 bg-zinc-950 px-4 py-8 text-center">
+              <DashRing className="size-9 text-blue-500" />
               <div>
-                <p className="text-sm font-semibold text-text-950">
+                <p className="text-sm font-semibold text-zinc-100">
                   Checking how many messages you sent here...
                 </p>
-                <p className="mt-1 text-xs text-text-600">
+                <p className="mt-1 text-xs text-zinc-400">
                   {countFloodWait > 0
                     ? `Telegram asked us to pause — auto-resuming in ${countFloodWait}s`
                     : 'Reading only this group so Telegram won’t slow you down.'}
@@ -263,12 +263,12 @@ export function GroupMemoModal({
           {/* Idle / Ready State */}
           {snapshot.phase === 'idle' && messageCount !== null && (
             <>
-              <div className="flex items-center justify-between gap-3 rounded-2xl border border-primary-300/20 bg-background-50 px-4 py-4 sm:px-5">
+              <div className="flex items-center justify-between gap-3 rounded-2xl border border-zinc-800 bg-zinc-950 px-4 py-4 sm:px-5">
                 <div className="min-w-0">
-                  <p className="text-xs font-semibold uppercase tracking-wider text-text-600">
+                  <p className="text-xs font-semibold uppercase tracking-wider text-zinc-400">
                     Your messages in this group
                   </p>
-                  <p className="mt-1 font-heading text-3xl tabular-nums text-text-950 sm:text-4xl">
+                  <p className="mt-1 font-heading text-3xl tabular-nums text-zinc-50 sm:text-4xl">
                     {formatCount(messageCount)}
                   </p>
                 </div>
@@ -276,35 +276,35 @@ export function GroupMemoModal({
                   type="button"
                   onClick={() => void loadCount()}
                   title="Recheck message count"
-                  className="inline-flex shrink-0 items-center gap-1.5 rounded-xl border border-primary-300/25 bg-background-100 px-3 py-2 text-xs font-medium text-text-800 transition hover:bg-background-200/70"
+                  className="inline-flex shrink-0 items-center gap-1.5 rounded-xl border border-zinc-700 bg-zinc-900 px-3 py-2 text-xs font-medium text-zinc-200 transition hover:bg-zinc-800"
                 >
                   <RefreshCw className="size-3.5" />
                   Recheck
                 </button>
               </div>
 
-              <p className="text-xs leading-relaxed text-text-700">
+              <p className="text-xs leading-relaxed text-zinc-400">
                 Deletes messages sent from your personal account for everyone in this group. Messages sent anonymously as an admin or via a linked channel aren’t included.
               </p>
 
               {messageCount === 0 ? (
-                <div className="flex items-center gap-3 rounded-2xl border border-emerald-500/30 bg-emerald-500/10 px-4 py-3.5 text-sm text-text-950">
-                  <CheckCircle2 className="size-5 shrink-0 text-emerald-500" />
+                <div className="flex items-center gap-3 rounded-2xl border border-emerald-500/30 bg-emerald-500/10 px-4 py-3.5 text-sm text-emerald-100">
+                  <CheckCircle2 className="size-5 shrink-0 text-emerald-400" />
                   <span>You have no messages from your account in this group.</span>
                 </div>
               ) : !confirmStepVisible ? (
                 <button
                   type="button"
                   onClick={() => setConfirmStepVisible(true)}
-                  className="flex w-full items-center justify-center gap-2 rounded-2xl bg-accent-500 px-5 py-3.5 text-sm font-semibold text-[#f5f0f0] shadow-lg transition hover:bg-accent-600"
+                  className="flex w-full items-center justify-center gap-2 rounded-2xl bg-red-600 px-5 py-3.5 text-sm font-semibold text-white shadow-lg transition hover:bg-red-500"
                 >
                   <Trash2 className="size-4 shrink-0" />
                   <span>Delete All My Messages in This Chat!</span>
                 </button>
               ) : (
-                <div className="space-y-3 rounded-2xl border border-accent-500/40 bg-accent-100/45 p-4">
-                  <div className="flex items-start gap-2.5 text-xs leading-relaxed text-text-950">
-                    <AlertTriangle className="mt-0.5 size-4 shrink-0 text-accent-500" />
+                <div className="space-y-3 rounded-2xl border border-red-500/35 bg-red-500/10 p-4">
+                  <div className="flex items-start gap-2.5 text-xs leading-relaxed text-red-100">
+                    <AlertTriangle className="mt-0.5 size-4 shrink-0 text-red-400" />
                     <span className="break-words">
                       <strong>This cannot be undone.</strong> All{' '}
                       <strong>{formatCount(messageCount)}</strong> of your messages in{' '}
@@ -323,7 +323,7 @@ export function GroupMemoModal({
                   <button
                     type="button"
                     onClick={() => setConfirmStepVisible(false)}
-                    className="w-full rounded-xl py-1.5 text-xs font-medium text-text-700 transition hover:text-text-950"
+                    className="w-full rounded-xl py-1.5 text-xs font-medium text-zinc-400 transition hover:text-zinc-100"
                   >
                     Cancel
                   </button>
@@ -335,7 +335,7 @@ export function GroupMemoModal({
           {/* Deleting / Flood-Wait State */}
           {(snapshot.phase === 'deleting' || snapshot.phase === 'flood_wait') && (
             <div className="space-y-4">
-              <div className="rounded-2xl border border-primary-300/20 bg-background-50 p-4 sm:p-5">
+              <div className="rounded-2xl border border-zinc-800 bg-zinc-950 p-4 sm:p-5">
                 <ProgressBar
                   value={snapshot.deletedCount}
                   max={Math.max(snapshot.totalEstimated, snapshot.deletedCount, 1)}
@@ -347,11 +347,11 @@ export function GroupMemoModal({
                 />
 
                 {snapshot.phase === 'flood_wait' && (
-                  <div className="mt-4 flex items-center gap-2.5 rounded-xl border border-accent-400/35 bg-accent-100/50 px-3.5 py-2.5 text-xs font-medium text-text-950">
-                    <PauseCircle className="size-4 shrink-0 text-accent-500" />
+                  <div className="mt-4 flex items-center gap-2.5 rounded-xl border border-amber-500/35 bg-amber-500/10 px-3.5 py-2.5 text-xs font-medium text-amber-200">
+                    <PauseCircle className="size-4 shrink-0 text-amber-400" />
                     <span>
                       Telegram asked us to pause — auto-resuming in{' '}
-                      <strong className="tabular-nums">{snapshot.floodWaitSeconds}s</strong>...
+                      <strong className="tabular-nums text-white">{snapshot.floodWaitSeconds}s</strong>...
                     </span>
                   </div>
                 )}
@@ -360,9 +360,9 @@ export function GroupMemoModal({
               <button
                 type="button"
                 onClick={handleStop}
-                className="flex w-full items-center justify-center gap-2 rounded-2xl border border-primary-300/35 bg-background-50 px-4 py-2.5 text-sm font-semibold text-text-900 transition hover:bg-background-200/70"
+                className="flex w-full items-center justify-center gap-2 rounded-2xl border border-zinc-700 bg-zinc-950 px-4 py-2.5 text-sm font-semibold text-zinc-200 transition hover:bg-zinc-800"
               >
-                <Square className="size-4 text-accent-500" />
+                <Square className="size-4 text-red-400" />
                 <span>Stop cleanup</span>
               </button>
             </div>
@@ -370,13 +370,13 @@ export function GroupMemoModal({
 
           {/* Verifying State */}
           {snapshot.phase === 'verifying' && (
-            <div className="flex flex-col items-center justify-center gap-3 rounded-2xl border border-primary-300/20 bg-background-50 px-4 py-8 text-center">
-              <DashRing className="size-10 text-accent-500" />
+            <div className="flex flex-col items-center justify-center gap-3 rounded-2xl border border-zinc-800 bg-zinc-950 px-4 py-8 text-center">
+              <DashRing className="size-10 text-blue-500" />
               <div>
-                <p className="text-sm font-semibold text-text-950">
+                <p className="text-sm font-semibold text-zinc-100">
                   Verifying that it worked...
                 </p>
-                <p className="mt-1 break-words text-xs text-text-700">
+                <p className="mt-1 break-words text-xs text-zinc-400">
                   Doing a final check on {group.title} (pass {snapshot.pass} of {snapshot.maxPasses}) and clearing any stragglers.
                 </p>
               </div>
@@ -386,13 +386,13 @@ export function GroupMemoModal({
           {/* Completed (0 remaining) */}
           {snapshot.phase === 'completed' && (
             <div className="space-y-4">
-              <div className="flex items-start gap-3 rounded-2xl border border-emerald-500/35 bg-emerald-500/10 p-4">
-                <CheckCircle2 className="mt-0.5 size-5 shrink-0 text-emerald-500" />
+              <div className="flex items-start gap-3 rounded-2xl border border-emerald-500/30 bg-emerald-500/10 p-4">
+                <CheckCircle2 className="mt-0.5 size-5 shrink-0 text-emerald-400" />
                 <div>
-                  <p className="text-sm font-semibold text-text-950">
+                  <p className="text-sm font-semibold text-emerald-100">
                     All clear — 0 messages from you remain!
                   </p>
-                  <p className="mt-1 text-xs text-text-800">
+                  <p className="mt-1 text-xs text-emerald-200/80">
                     Verified and removed {formatCount(snapshot.deletedCount)} message
                     {snapshot.deletedCount === 1 ? '' : 's'} for everyone in this group.
                   </p>
@@ -402,7 +402,7 @@ export function GroupMemoModal({
               <button
                 type="button"
                 onClick={onClose}
-                className="w-full rounded-2xl bg-accent-500 px-5 py-3 text-sm font-semibold text-[#f5f0f0] transition hover:bg-accent-600"
+                className="w-full rounded-2xl bg-blue-600 px-5 py-3 text-sm font-semibold text-white transition hover:bg-blue-500"
               >
                 Done
               </button>
@@ -412,15 +412,15 @@ export function GroupMemoModal({
           {/* Completed with remaining */}
           {snapshot.phase === 'completed_with_remaining' && (
             <div className="space-y-4">
-              <div className="flex items-start gap-3 rounded-2xl border border-accent-400/40 bg-accent-100/50 p-4">
-                <AlertTriangle className="mt-0.5 size-5 shrink-0 text-accent-500" />
-                <div className="space-y-1 text-xs leading-relaxed text-text-950">
+              <div className="flex items-start gap-3 rounded-2xl border border-amber-500/35 bg-amber-500/10 p-4">
+                <AlertTriangle className="mt-0.5 size-5 shrink-0 text-amber-400" />
+                <div className="space-y-1 text-xs leading-relaxed text-amber-100">
                   <p className="text-sm font-semibold">
                     Deleted {formatCount(snapshot.deletedCount)} message
                     {snapshot.deletedCount === 1 ? '' : 's'},{' '}
                     {formatCount(snapshot.remainingCount ?? 0)} still reported
                   </p>
-                  <p className="text-text-800">
+                  <p className="text-amber-200/80">
                     {snapshot.undeletableCount > 0
                       ? 'Telegram would not delete these remaining entries — they are usually join/system notices or messages restricted by group rules.'
                       : 'Telegram search may still be catching up after bulk deletion, or a few messages could not be removed.'}
@@ -432,14 +432,14 @@ export function GroupMemoModal({
                 <button
                   type="button"
                   onClick={() => void loadCount()}
-                  className="min-w-[140px] flex-1 rounded-2xl border border-primary-300/35 bg-background-50 px-4 py-2.5 text-sm font-semibold text-text-950 transition hover:bg-background-200/70"
+                  className="min-w-[140px] flex-1 rounded-2xl border border-zinc-700 bg-zinc-950 px-4 py-2.5 text-sm font-semibold text-zinc-100 transition hover:bg-zinc-800"
                 >
                   Recheck &amp; try again
                 </button>
                 <button
                   type="button"
                   onClick={onClose}
-                  className="min-w-[100px] flex-1 rounded-2xl bg-accent-500 px-4 py-2.5 text-sm font-semibold text-[#f5f0f0] transition hover:bg-accent-600"
+                  className="min-w-[100px] flex-1 rounded-2xl bg-blue-600 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-blue-500"
                 >
                   Close
                 </button>
@@ -450,7 +450,7 @@ export function GroupMemoModal({
           {/* Stopped Early */}
           {snapshot.phase === 'stopped' && (
             <div className="space-y-4">
-              <div className="rounded-2xl border border-primary-300/25 bg-background-50 p-4 text-sm text-text-900">
+              <div className="rounded-2xl border border-zinc-800 bg-zinc-950 p-4 text-sm text-zinc-200">
                 Stopped early. Removed{' '}
                 <strong>{formatCount(snapshot.deletedCount)}</strong> message
                 {snapshot.deletedCount === 1 ? '' : 's'} so far.
@@ -459,14 +459,14 @@ export function GroupMemoModal({
                 <button
                   type="button"
                   onClick={() => void loadCount()}
-                  className="min-w-[140px] flex-1 rounded-2xl border border-primary-300/35 bg-background-50 px-4 py-2.5 text-sm font-semibold text-text-950 transition hover:bg-background-200/70"
+                  className="min-w-[140px] flex-1 rounded-2xl border border-zinc-700 bg-zinc-950 px-4 py-2.5 text-sm font-semibold text-zinc-100 transition hover:bg-zinc-800"
                 >
                   Check remaining
                 </button>
                 <button
                   type="button"
                   onClick={onClose}
-                  className="min-w-[100px] flex-1 rounded-2xl bg-accent-500 px-4 py-2.5 text-sm font-semibold text-[#f5f0f0] transition hover:bg-accent-600"
+                  className="min-w-[100px] flex-1 rounded-2xl bg-blue-600 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-blue-500"
                 >
                   Close
                 </button>
@@ -477,8 +477,8 @@ export function GroupMemoModal({
           {/* Error State */}
           {snapshot.phase === 'error' && (
             <div className="space-y-4">
-              <div className="flex items-start gap-3 rounded-2xl border border-accent-500/40 bg-accent-100/50 p-4 text-sm text-text-950">
-                <AlertTriangle className="mt-0.5 size-5 shrink-0 text-accent-500" />
+              <div className="flex items-start gap-3 rounded-2xl border border-red-500/35 bg-red-500/10 p-4 text-sm text-red-100">
+                <AlertTriangle className="mt-0.5 size-5 shrink-0 text-red-400" />
                 <span className="break-words">
                   {snapshot.errorMessage ?? 'Something went wrong.'}
                 </span>
@@ -487,14 +487,14 @@ export function GroupMemoModal({
                 <button
                   type="button"
                   onClick={() => void loadCount()}
-                  className="min-w-[120px] flex-1 rounded-2xl border border-primary-300/35 bg-background-50 px-4 py-2.5 text-sm font-semibold text-text-950 transition hover:bg-background-200/70"
+                  className="min-w-[120px] flex-1 rounded-2xl border border-zinc-700 bg-zinc-950 px-4 py-2.5 text-sm font-semibold text-zinc-100 transition hover:bg-zinc-800"
                 >
                   Try again
                 </button>
                 <button
                   type="button"
                   onClick={onClose}
-                  className="min-w-[100px] flex-1 rounded-2xl bg-accent-500 px-4 py-2.5 text-sm font-semibold text-[#f5f0f0] transition hover:bg-accent-600"
+                  className="min-w-[100px] flex-1 rounded-2xl bg-blue-600 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-blue-500"
                 >
                   Close
                 </button>

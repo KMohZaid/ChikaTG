@@ -107,22 +107,22 @@ export function PhoneLoginStep({
 
   return (
     <form onSubmit={handleSubmit} className="flex flex-col items-center text-center">
-      <h1 className="font-heading text-2xl text-text-950 sm:text-3xl">
+      <h1 className="font-heading text-2xl text-zinc-50 sm:text-3xl">
         Log in with phone number
       </h1>
-      <p className="mt-1.5 text-sm text-text-700">
+      <p className="mt-1.5 text-sm text-zinc-400">
         Telegram will send a one-time login code to your app or phone.
       </p>
 
       <div className="mt-6 w-full space-y-3 text-left">
         {countries.length > 0 && (
           <label className="block space-y-1">
-            <span className="text-xs font-medium text-text-700">Country</span>
+            <span className="text-xs font-medium text-zinc-400">Country</span>
             <select
               value={selectedCode}
               disabled={loading}
               onChange={(e) => handleCountryChange(e.target.value)}
-              className="w-full rounded-xl border border-primary-300/30 bg-background-50 px-3.5 py-2.5 text-sm text-text-950 focus:border-accent-500 focus:outline-none"
+              className="w-full rounded-xl border border-zinc-700 bg-zinc-950 px-3.5 py-2.5 text-sm text-zinc-100 focus:border-blue-500 focus:outline-none"
             >
               <option value="">Choose your country (optional)</option>
               {countries.map((country) => (
@@ -135,7 +135,7 @@ export function PhoneLoginStep({
         )}
 
         <label className="block space-y-1">
-          <span className="text-xs font-medium text-text-700">Phone number</span>
+          <span className="text-xs font-medium text-zinc-400">Phone number</span>
           <div className="flex gap-2">
             <input
               type="tel"
@@ -148,29 +148,29 @@ export function PhoneLoginStep({
                 const cleaned = raw.replace(/[^\d+\s-]/g, '')
                 setPhoneInput(cleaned.startsWith('+') ? cleaned : `+${cleaned.replace(/\+/g, '')}`)
               }}
-              className="flex-1 rounded-xl border border-primary-300/30 bg-background-50 px-3.5 py-2.5 text-base tabular-nums text-text-950 placeholder:text-text-500 focus:border-accent-500 focus:outline-none"
+              className="flex-1 rounded-xl border border-zinc-700 bg-zinc-950 px-3.5 py-2.5 text-base tabular-nums text-zinc-100 placeholder:text-zinc-500 focus:border-blue-500 focus:outline-none"
             />
             <button
               type="submit"
               disabled={loading || phoneInput.replace(/\D/g, '').length < 6}
               aria-label="Send login code"
-              className="inline-flex items-center justify-center rounded-xl bg-accent-500 px-4 py-2.5 text-sm font-semibold text-[#f5f0f0] shadow-sm transition hover:bg-accent-600 disabled:cursor-not-allowed disabled:opacity-50"
+              className="inline-flex items-center justify-center rounded-xl bg-blue-600 px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-blue-500 disabled:cursor-not-allowed disabled:opacity-50"
             >
               {loading ? <DashRing className="size-5" /> : <ChevronRight className="size-5" />}
             </button>
           </div>
         </label>
 
-        {error && <p className="text-sm font-medium text-accent-500">{error}</p>}
+        {error && <p className="text-sm font-medium text-red-400">{error}</p>}
       </div>
 
       <button
         type="button"
         disabled={loading}
         onClick={onSwitchToQr}
-        className="mt-6 inline-flex items-center gap-2 text-sm font-medium text-text-700 transition hover:text-text-950"
+        className="mt-6 inline-flex items-center gap-2 text-sm font-medium text-zinc-400 transition hover:text-zinc-100"
       >
-        <QrCode className="size-4 text-primary-500" />
+        <QrCode className="size-4 text-blue-400" />
         <span>Log in with QR code instead</span>
       </button>
     </form>

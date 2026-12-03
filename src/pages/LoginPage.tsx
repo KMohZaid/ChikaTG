@@ -162,7 +162,7 @@ export function LoginPage() {
         <div className="w-full">
           <Link
             to={nextPath}
-            className="inline-flex items-center gap-1.5 text-xs font-medium text-text-700 transition hover:text-text-950"
+            className="inline-flex items-center gap-1.5 text-xs font-medium text-zinc-400 transition hover:text-zinc-100"
           >
             <ArrowLeft className="size-3.5" />
             <span>Back to {nextPath === '/delete-all-in-group' ? 'Delete in Group' : 'home'}</span>
@@ -170,23 +170,23 @@ export function LoginPage() {
         </div>
       )}
 
-      <div className="w-full rounded-3xl border border-primary-300/25 bg-background-100 p-6 shadow-2xl sm:p-8">
+      <div className="w-full rounded-3xl border border-zinc-800 bg-zinc-900 p-6 shadow-2xl sm:p-8">
         {initError ? (
           <div className="space-y-4 text-center">
-            <h1 className="font-heading text-2xl text-text-950">Could not connect</h1>
-            <p className="text-sm text-accent-500">{initError}</p>
+            <h1 className="font-heading text-2xl text-zinc-50">Could not connect</h1>
+            <p className="text-sm text-red-400">{initError}</p>
             <button
               type="button"
               onClick={() => handlePresetApply('telegram-web', customApi)}
-              className="rounded-xl bg-accent-500 px-4 py-2 text-sm font-semibold text-[#f5f0f0] hover:bg-accent-600"
+              className="rounded-xl bg-blue-600 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-500"
             >
               Reset to Telegram Web preset
             </button>
           </div>
         ) : !clientState ? (
           <div className="flex flex-col items-center justify-center gap-3 py-14 text-center">
-            <DashRing className="size-10 text-accent-500" />
-            <p className="text-sm text-text-700">Connecting securely to Telegram...</p>
+            <DashRing className="size-10 text-blue-500" />
+            <p className="text-sm text-zinc-400">Connecting securely to Telegram...</p>
           </div>
         ) : step === 'qr' ? (
           <QrLoginStep
@@ -231,10 +231,10 @@ export function LoginPage() {
               className="size-20 text-xl"
             />
             <div>
-              <h1 className="font-heading text-2xl text-text-950">
+              <h1 className="font-heading text-2xl text-zinc-50">
                 Welcome, {doneUser?.name}!
               </h1>
-              <p className="mt-1 text-sm text-text-700">Opening your workspace...</p>
+              <p className="mt-1 text-sm text-zinc-400">Opening your workspace...</p>
             </div>
           </div>
         )}

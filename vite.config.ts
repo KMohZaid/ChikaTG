@@ -38,8 +38,8 @@ export default defineConfig({
         name: 'ChikaTG — Everyday Telegram Tools',
         short_name: 'ChikaTG',
         description: 'Client-side Telegram cleanup and account utilities running privately in your browser.',
-        theme_color: '#140c0c',
-        background_color: '#100a0a',
+        theme_color: '#09090b',
+        background_color: '#09090b',
         display: 'standalone',
         start_url: '/',
         icons: [

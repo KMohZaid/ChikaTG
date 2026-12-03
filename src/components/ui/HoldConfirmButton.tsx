@@ -106,14 +106,14 @@ export function HoldConfirmButton({
       onBlur={cancelHold}
       aria-label={label}
       className={cn(
-        'relative select-none overflow-hidden rounded-xl border border-accent-400/50 bg-accent-700/90 px-5 py-3.5 text-sm font-semibold text-[#f5f0f0] shadow-lg transition-transform active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-50',
+        'relative select-none overflow-hidden rounded-xl border border-red-500/50 bg-red-950 px-5 py-3.5 text-sm font-semibold text-white shadow-lg transition-transform active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-50',
         className,
       )}
     >
       {/* Animated fill overlay */}
       <span
         aria-hidden="true"
-        className="pointer-events-none absolute inset-y-0 left-0 bg-accent-500 transition-none"
+        className="pointer-events-none absolute inset-y-0 left-0 bg-red-600 transition-none"
         style={{ width: `${Math.round(progress * 1000) / 10}%` }}
       />
       <span className="relative z-10 flex items-center justify-center gap-2">

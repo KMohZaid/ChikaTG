@@ -373,15 +373,15 @@ export function DeleteAllInGroupPage() {
   return (
     <div className="mx-auto w-full max-w-5xl min-w-0 space-y-6 overflow-x-clip px-3.5 py-6 sm:px-6 sm:py-10">
       {authAlert && (
-        <div className="flex items-center justify-between gap-3 rounded-2xl border border-accent-500/40 bg-accent-100/60 px-4 py-3 text-sm text-text-950">
+        <div className="flex items-center justify-between gap-3 rounded-2xl border border-red-500/35 bg-red-500/10 px-4 py-3 text-sm text-red-100">
           <div className="flex min-w-0 items-center gap-2.5">
-            <ShieldAlert className="size-4 shrink-0 text-accent-500" />
+            <ShieldAlert className="size-4 shrink-0 text-red-400" />
             <span className="break-words">{authAlert}</span>
           </div>
           <button
             type="button"
             onClick={clearAuthAlert}
-            className="shrink-0 text-xs font-semibold underline"
+            className="shrink-0 text-xs font-semibold text-red-200 underline hover:text-white"
           >
             Dismiss
           </button>
@@ -390,34 +390,34 @@ export function DeleteAllInGroupPage() {
 
       {/* Page Header */}
       <div className="space-y-1.5">
-        <h1 className="font-heading text-2xl text-text-950 sm:text-4xl">
+        <h1 className="font-heading text-2xl text-zinc-50 sm:text-4xl">
           Delete All My Messages in a Group
         </h1>
-        <p className="text-sm text-text-700">
+        <p className="text-sm text-zinc-400">
           Groups only (DMs, bots, and broadcast channels are excluded). Deletions apply for everyone.
         </p>
       </div>
 
       {/* Section 1: Direct Group Lookup */}
-      <section className="rounded-3xl border border-primary-300/25 bg-background-100 p-4 shadow-sm sm:p-6">
+      <section className="rounded-3xl border border-zinc-800 bg-zinc-900 p-4 shadow-sm sm:p-6">
         <div className="flex items-start gap-3">
-          <span className="flex size-10 shrink-0 items-center justify-center rounded-2xl bg-accent-500/15 text-accent-500">
+          <span className="flex size-10 shrink-0 items-center justify-center rounded-2xl bg-blue-500/15 text-blue-400">
             <Link2 className="size-5" />
           </span>
           <div className="min-w-0 flex-1">
-            <h2 className="font-heading text-xl text-text-950 sm:text-2xl">
+            <h2 className="font-heading text-xl text-zinc-50 sm:text-2xl">
               Quick lookup by link, @username, or ID
             </h2>
-            <p className="mt-1 text-xs leading-relaxed text-text-700 sm:text-sm">
+            <p className="mt-1 text-xs leading-relaxed text-zinc-400 sm:text-sm">
               Already know the group? Paste a message link like{' '}
-              <code className="rounded bg-background-50 px-1.5 py-0.5 text-[11px] text-text-900">
+              <code className="rounded bg-zinc-950 px-1.5 py-0.5 text-[11px] text-zinc-200">
                 https://t.me/c/1234/345
               </code>{' '}
               or{' '}
-              <code className="rounded bg-background-50 px-1.5 py-0.5 text-[11px] text-text-900">
+              <code className="rounded bg-zinc-950 px-1.5 py-0.5 text-[11px] text-zinc-200">
                 https://t.me/groupname/345
               </code>
-              , a <code className="rounded bg-background-50 px-1.5 py-0.5 text-[11px] text-text-900">@username</code>, or a group ID.
+              , a <code className="rounded bg-zinc-950 px-1.5 py-0.5 text-[11px] text-zinc-200">@username</code>, or a group ID.
             </p>
           </div>
         </div>
@@ -432,12 +432,12 @@ export function DeleteAllInGroupPage() {
             }}
             disabled={lookupLoading}
             placeholder="@username, -1001234 or 1234, or https://t.me/c/1234/345"
-            className="min-w-0 flex-1 rounded-xl border border-primary-300/30 bg-background-50 px-3.5 py-2.5 text-sm text-text-950 placeholder:text-text-500 focus:border-accent-500 focus:outline-none"
+            className="min-w-0 flex-1 rounded-xl border border-zinc-700 bg-zinc-950 px-3.5 py-2.5 text-sm text-zinc-100 placeholder:text-zinc-500 focus:border-blue-500 focus:outline-none"
           />
           <button
             type="submit"
             disabled={lookupLoading || !lookupInput.trim()}
-            className="inline-flex shrink-0 items-center justify-center gap-2 rounded-xl bg-accent-500 px-5 py-2.5 text-sm font-semibold text-[#f5f0f0] shadow-sm transition hover:bg-accent-600 disabled:cursor-not-allowed disabled:opacity-50"
+            className="inline-flex shrink-0 items-center justify-center gap-2 rounded-xl bg-blue-600 px-5 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-blue-500 disabled:cursor-not-allowed disabled:opacity-50"
           >
             {lookupLoading ? (
               <>
@@ -454,16 +454,16 @@ export function DeleteAllInGroupPage() {
         </form>
 
         {lookupError && (
-          <p className="mt-2.5 text-xs font-medium text-accent-500 sm:text-sm">{lookupError}</p>
+          <p className="mt-2.5 text-xs font-medium text-red-400 sm:text-sm">{lookupError}</p>
         )}
       </section>
 
       {/* Section 2: Browse / Cache / Search Group List */}
       <section className="space-y-4">
-        <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-primary-300/20 bg-background-100 p-4">
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-zinc-800 bg-zinc-900 p-4">
           <div className="min-w-0">
-            <h2 className="font-heading text-xl text-text-950">Your group list</h2>
-            <p className="mt-0.5 text-xs text-text-700">
+            <h2 className="font-heading text-xl text-zinc-50">Your group list</h2>
+            <p className="mt-0.5 text-xs text-zinc-400">
               {loadingList
                 ? `Loading ${listPhase === 'archived' ? 'archived' : 'active'} groups (${allGroups.length} found so far)...`
                 : allGroups.length > 0
@@ -477,9 +477,9 @@ export function DeleteAllInGroupPage() {
               <button
                 type="button"
                 onClick={() => listAbortRef.current?.abort()}
-                className="inline-flex items-center gap-1.5 rounded-xl border border-primary-300/35 bg-background-50 px-3.5 py-2 text-xs font-semibold text-text-900 transition hover:bg-background-200/70"
+                className="inline-flex items-center gap-1.5 rounded-xl border border-zinc-700 bg-zinc-950 px-3.5 py-2 text-xs font-semibold text-zinc-200 transition hover:bg-zinc-800"
               >
-                <Square className="size-3.5 text-accent-500" />
+                <Square className="size-3.5 text-red-400" />
                 <span>Stop</span>
               </button>
             )}
@@ -488,14 +488,14 @@ export function DeleteAllInGroupPage() {
               type="button"
               disabled={loadingList}
               onClick={() => void handleLoadAndCacheGroups()}
-              className="inline-flex items-center gap-2 rounded-xl border border-primary-300/35 bg-background-50 px-4 py-2 text-xs font-semibold text-text-950 transition hover:bg-background-200/70 disabled:opacity-50 sm:text-sm"
+              className="inline-flex items-center gap-2 rounded-xl border border-zinc-700 bg-zinc-950 px-4 py-2 text-xs font-semibold text-zinc-100 transition hover:bg-zinc-800 disabled:opacity-50 sm:text-sm"
             >
               {loadingList ? (
-                <DashRing className="size-4 text-accent-500" />
+                <DashRing className="size-4 text-blue-400" />
               ) : allGroups.length > 0 ? (
-                <RefreshCw className="size-4 text-primary-500" />
+                <RefreshCw className="size-4 text-blue-400" />
               ) : (
-                <FolderSync className="size-4 text-accent-500" />
+                <FolderSync className="size-4 text-blue-400" />
               )}
               <span>
                 {allGroups.length > 0 ? 'Refresh & cache list' : 'Load & cache my groups'}
@@ -505,10 +505,10 @@ export function DeleteAllInGroupPage() {
         </div>
 
         {/* Search + Filter Controls */}
-        <div className="space-y-3 rounded-2xl border border-primary-300/20 bg-background-100 p-4">
+        <div className="space-y-3 rounded-2xl border border-zinc-800 bg-zinc-900 p-4">
           <form onSubmit={handleSearchSubmit} className="flex flex-col gap-2 sm:flex-row">
             <div className="relative min-w-0 flex-1">
-              <Search className="pointer-events-none absolute left-3.5 top-1/2 size-4 -translate-y-1/2 text-text-500" />
+              <Search className="pointer-events-none absolute left-3.5 top-1/2 size-4 -translate-y-1/2 text-zinc-500" />
               <input
                 type="search"
                 placeholder="Search by name, @username, or full/partial group ID..."
@@ -521,7 +521,7 @@ export function DeleteAllInGroupPage() {
                     setSearchSubmittedQuery('')
                   }
                 }}
-                className="w-full rounded-xl border border-primary-300/25 bg-background-50 py-2 pl-10 pr-4 text-sm text-text-950 placeholder:text-text-500 focus:border-accent-500 focus:outline-none"
+                className="w-full rounded-xl border border-zinc-700 bg-zinc-950 py-2 pl-10 pr-4 text-sm text-zinc-100 placeholder:text-zinc-500 focus:border-blue-500 focus:outline-none"
               />
             </div>
 
@@ -529,7 +529,7 @@ export function DeleteAllInGroupPage() {
               <button
                 type="submit"
                 disabled={searchLoading || !searchQuery.trim()}
-                className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-xl bg-accent-500 px-4 py-2 text-xs font-semibold text-[#f5f0f0] transition hover:bg-accent-600 disabled:cursor-not-allowed disabled:opacity-50 sm:flex-initial sm:text-sm"
+                className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-xl bg-blue-600 px-4 py-2 text-xs font-semibold text-white transition hover:bg-blue-500 disabled:cursor-not-allowed disabled:opacity-50 sm:flex-initial sm:text-sm"
               >
                 {searchLoading ? <DashRing className="size-4" /> : <Search className="size-4" />}
                 <span>Search</span>
@@ -543,7 +543,7 @@ export function DeleteAllInGroupPage() {
                     setSearchResults(null)
                     setSearchSubmittedQuery('')
                   }}
-                  className="inline-flex items-center gap-1 rounded-xl border border-primary-300/30 bg-background-50 px-3 py-2 text-xs font-semibold text-text-800 transition hover:bg-background-200/70"
+                  className="inline-flex items-center gap-1 rounded-xl border border-zinc-700 bg-zinc-950 px-3 py-2 text-xs font-semibold text-zinc-300 transition hover:bg-zinc-800"
                 >
                   <X className="size-3.5" />
                   <span>Clear</span>
@@ -569,8 +569,8 @@ export function DeleteAllInGroupPage() {
                 className={cn(
                   'rounded-xl px-3 py-1.5 text-xs font-semibold transition',
                   typeFilter === item.id
-                    ? 'bg-accent-500 text-[#f5f0f0]'
-                    : 'border border-primary-300/25 bg-background-50 text-text-800 hover:bg-background-200/60',
+                    ? 'bg-blue-600 text-white'
+                    : 'border border-zinc-700 bg-zinc-950 text-zinc-300 hover:bg-zinc-800',
                 )}
               >
                 {item.label}
@@ -580,39 +580,39 @@ export function DeleteAllInGroupPage() {
         </div>
 
         {listError && (
-          <div className="rounded-2xl border border-accent-500/40 bg-accent-100/50 px-4 py-3 text-sm text-text-950">
+          <div className="rounded-2xl border border-red-500/35 bg-red-500/10 px-4 py-3 text-sm text-red-100">
             {listError}
           </div>
         )}
 
         {searchResults !== null && (
-          <div className="flex items-center justify-between text-xs text-text-700">
+          <div className="flex items-center justify-between text-xs text-zinc-400">
             <span>
               Showing {displayedGroups.length} result{displayedGroups.length === 1 ? '' : 's'} for{' '}
-              <strong className="text-text-950">“{searchSubmittedQuery}”</strong>
+              <strong className="text-zinc-100">“{searchSubmittedQuery}”</strong>
             </span>
           </div>
         )}
 
         {/* Group Cards / States */}
         {loadingList && allGroups.length === 0 ? (
-          <div className="flex flex-col items-center justify-center gap-3 rounded-3xl border border-primary-300/20 bg-background-100 py-16 text-center">
-            <DashRing className="size-10 text-accent-500" />
+          <div className="flex flex-col items-center justify-center gap-3 rounded-3xl border border-zinc-800 bg-zinc-900 py-16 text-center">
+            <DashRing className="size-10 text-blue-500" />
             <div>
-              <p className="text-base font-semibold text-text-950">Loading your Telegram groups...</p>
-              <p className="mt-1 text-sm text-text-700">
+              <p className="text-base font-semibold text-zinc-100">Loading your Telegram groups...</p>
+              <p className="mt-1 text-sm text-zinc-400">
                 Groups will appear here as they load and save locally.
               </p>
             </div>
           </div>
         ) : displayedGroups.length === 0 ? (
-          <div className="rounded-3xl border border-primary-300/20 bg-background-100 p-8 text-center sm:p-12">
-            <p className="font-heading text-2xl text-text-950">
+          <div className="rounded-3xl border border-zinc-800 bg-zinc-900 p-8 text-center sm:p-12">
+            <p className="font-heading text-2xl text-zinc-50">
               {allGroups.length === 0 && searchResults === null
                 ? 'No cached groups yet'
                 : 'No matching groups found'}
             </p>
-            <p className="mt-2 text-sm text-text-700">
+            <p className="mt-2 text-sm text-zinc-400">
               {allGroups.length === 0 && searchResults === null
                 ? 'Use quick lookup above for a specific group, or click "Load & cache my groups" to list all your active and archived groups.'
                 : 'Try another search, clear filters, or run Search to query Telegram directly.'}
@@ -621,14 +621,14 @@ export function DeleteAllInGroupPage() {
         ) : (
           <div className="space-y-3">
             {searchResults === null && (
-              <div className="flex items-center justify-between text-xs text-text-600">
+              <div className="flex items-center justify-between text-xs text-zinc-500">
                 <span>
                   Showing {displayedGroups.length} of {allGroups.length} cached group
                   {allGroups.length === 1 ? '' : 's'}
                 </span>
                 {loadingList && (
-                  <span className="inline-flex items-center gap-1.5 text-text-700">
-                    <DashRing className="size-3.5 text-accent-500" />
+                  <span className="inline-flex items-center gap-1.5 text-zinc-400">
+                    <DashRing className="size-3.5 text-blue-400" />
                     Scanning {listPhase === 'archived' ? 'archived' : 'active'} groups...
                   </span>
                 )}

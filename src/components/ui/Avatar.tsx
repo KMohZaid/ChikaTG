@@ -33,7 +33,7 @@ export function Avatar({ name, src, thumbSrc, size = 'md', className }: AvatarPr
         alt={name}
         onError={() => setImgFailed(true)}
         className={cn(
-          'shrink-0 rounded-full object-cover ring-1 ring-primary-300/30',
+          'shrink-0 rounded-full object-cover ring-1 ring-zinc-700',
           SIZE_CLASSES[size],
           className,
         )}
@@ -45,7 +45,7 @@ export function Avatar({ name, src, thumbSrc, size = 'md', className }: AvatarPr
     <div
       aria-label={name}
       className={cn(
-        'flex shrink-0 items-center justify-center rounded-full bg-secondary-200 font-semibold text-text-900 ring-1 ring-primary-300/30',
+        'flex shrink-0 items-center justify-center rounded-full bg-zinc-800 font-semibold text-zinc-200 ring-1 ring-zinc-700',
         SIZE_CLASSES[size],
         className,
       )}

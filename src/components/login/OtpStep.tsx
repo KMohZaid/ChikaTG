@@ -166,19 +166,19 @@ export function OtpStep({
 
   return (
     <form onSubmit={handleFormSubmit} className="flex flex-col items-center text-center">
-      <div className="mb-3 flex size-12 items-center justify-center rounded-2xl bg-primary-100 text-accent-500">
+      <div className="mb-3 flex size-12 items-center justify-center rounded-2xl bg-blue-500/15 text-blue-400">
         <MessageSquareMore className="size-6" />
       </div>
-      <h1 className="font-heading text-2xl text-text-950">{phone}</h1>
+      <h1 className="font-heading text-2xl text-zinc-50">{phone}</h1>
       <button
         type="button"
         onClick={onChangePhone}
-        className="mt-1 text-xs font-medium text-text-600 underline-offset-2 hover:text-text-950 hover:underline"
+        className="mt-1 text-xs font-medium text-zinc-400 underline-offset-2 hover:text-zinc-100 hover:underline"
       >
         Wrong number?
       </button>
 
-      <p className="mt-4 text-sm text-text-700">{getDeliveryDescription(sentCode)}</p>
+      <p className="mt-4 text-sm text-zinc-400">{getDeliveryDescription(sentCode)}</p>
 
       {isWordCode ? (
         <div className="mt-5 flex w-full gap-2">
@@ -189,12 +189,12 @@ export function OtpStep({
             placeholder={sentCode.beginning ? `${sentCode.beginning}...` : 'Enter code'}
             value={wordCode}
             onChange={(e) => setWordCode(e.target.value)}
-            className="flex-1 rounded-xl border border-primary-300/30 bg-background-50 px-3.5 py-2.5 text-base text-text-950 focus:border-accent-500 focus:outline-none"
+            className="flex-1 rounded-xl border border-zinc-700 bg-zinc-950 px-3.5 py-2.5 text-base text-zinc-100 focus:border-blue-500 focus:outline-none"
           />
           <button
             type="submit"
             disabled={loading || !wordCode.trim()}
-            className="rounded-xl bg-accent-500 px-4 py-2.5 text-sm font-semibold text-[#f5f0f0] hover:bg-accent-600 disabled:opacity-50"
+            className="rounded-xl bg-blue-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-blue-500 disabled:opacity-50"
           >
             {loading ? <DashRing className="size-5" /> : 'Verify'}
           </button>
@@ -220,26 +220,26 @@ export function OtpStep({
                   inputsRef.current[index - 1]?.focus()
                 }
               }}
-              className="size-11 rounded-xl border border-primary-300/35 bg-background-50 text-center text-lg font-bold tabular-nums text-text-950 transition focus:border-accent-500 focus:outline-none sm:size-12"
+              className="size-11 rounded-xl border border-zinc-700 bg-zinc-950 text-center text-lg font-bold tabular-nums text-zinc-100 transition focus:border-blue-500 focus:outline-none sm:size-12"
             />
           ))}
         </div>
       )}
 
       {loading && (
-        <div className="mt-4 flex items-center gap-2 text-xs text-text-700">
-          <DashRing className="size-4 text-accent-500" />
+        <div className="mt-4 flex items-center gap-2 text-xs text-zinc-400">
+          <DashRing className="size-4 text-blue-400" />
           <span>Checking code...</span>
         </div>
       )}
 
-      {error && <p className="mt-3 text-sm font-medium text-accent-500">{error}</p>}
+      {error && <p className="mt-3 text-sm font-medium text-red-400">{error}</p>}
 
       <button
         type="button"
         disabled={loading || countdown > 0 || sentCode.nextType === 'none'}
         onClick={() => void handleResend()}
-        className="mt-5 rounded-xl border border-primary-300/25 bg-background-50 px-4 py-2 text-xs font-medium text-text-800 transition hover:bg-background-200/50 disabled:cursor-not-allowed disabled:opacity-50"
+        className="mt-5 rounded-xl border border-zinc-700 bg-zinc-950 px-4 py-2 text-xs font-medium text-zinc-300 transition hover:bg-zinc-800 disabled:cursor-not-allowed disabled:opacity-50"
       >
         {sentCode.nextType === 'call' ? 'Call me' : 'Resend code'}
         {countdown > 0 ? ` (${countdown}s)` : ''}

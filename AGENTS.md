@@ -9,7 +9,7 @@
 
 - **Friendly everyday copy**: Never expose raw technical jargon (`MTProto`, `FLOOD_WAIT`, `RPC`, `IndexedDB`, `TL`) in user-facing UI strings; translate Telegram errors through `friendlyTelegramError` in `src/lib/utils.ts`.
 - **Vite + `@mtcute/wasm`**: Keep `optimizeDeps.exclude: ['@mtcute/wasm']` and `build.rollupOptions.external: ['node:fs/promises', 'node:crypto']` in `vite.config.ts`, plus Workbox `maximumFileSizeToCacheInBytes` >= 6 MiB so the WASM binary precaches cleanly.
-- **RealtimeColors inverted scale**: `.dark` flips `--*-50`..`--*-950` relative to `:root`. Use `bg-background-50`, `bg-background-100`, `text-text-950`, and `text-text-700` for theme-adaptive surfaces; on solid `bg-accent-500` crimson buttons, always use explicit `text-[#f5f0f0]` so button contrast holds in both light and dark modes.
+- **Single dark theme**: Uses standard Tailwind colors (`zinc-950` / `zinc-900` dark surfaces, `blue-600` primary actions, `red-600` / `red-400` danger and errors, `emerald-500` / `emerald-400` success, `amber-500` / `amber-400` warnings/archived/pauses) with no custom CSS-variable color palette or light/dark theme toggle.
 - **Typography split**: Use `font-heading` (`Della Respira`) for brand titles, headings, and Memo Card titles; use `font-body` (`Plus Jakarta Sans`) at readable sizes (`14px–16px`) for body text, inputs, phone numbers, and counters.
 - **QR contrast**: Always render the QR SVG inside a solid white container (`bg-white`) with generous padding so phone cameras scan reliably in dark mode.
 - **mtcute client rules**:

@@ -15,8 +15,8 @@ export function ProgressBar({ value, max, label, className }: ProgressBarProps) 
   return (
     <div className={cn('w-full space-y-2', className)}>
       <div className="flex items-center justify-between text-sm">
-        <span className="text-text-700">{label ?? 'Deleting messages...'}</span>
-        <span className="font-medium tabular-nums text-text-950">
+        <span className="text-zinc-400">{label ?? 'Deleting messages...'}</span>
+        <span className="font-medium tabular-nums text-zinc-100">
           {percent}% ({value.toLocaleString()} / {Math.max(max, value).toLocaleString()})
         </span>
       </div>
@@ -25,10 +25,10 @@ export function ProgressBar({ value, max, label, className }: ProgressBarProps) 
         aria-valuemin={0}
         aria-valuemax={safeMax}
         aria-valuenow={clamped}
-        className="h-3 w-full overflow-hidden rounded-full bg-background-200"
+        className="h-3 w-full overflow-hidden rounded-full bg-zinc-800"
       >
         <div
-          className="h-full rounded-full bg-accent-500 transition-[width] duration-300 ease-out"
+          className="h-full rounded-full bg-blue-500 transition-[width] duration-300 ease-out"
           style={{ width: `${Math.max(percent, value > 0 ? 4 : 0)}%` }}
         />
       </div>
