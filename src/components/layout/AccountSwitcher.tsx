@@ -55,9 +55,9 @@ export function AccountSwitcher() {
     return (
       <Link
         to="/login"
-        className="inline-flex items-center gap-2 rounded-xl bg-accent-500 px-3.5 py-2 text-sm font-semibold text-[#f5f0f0] shadow-sm transition hover:bg-accent-600"
+        className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl bg-accent-500 px-3 py-1.5 text-xs font-semibold text-[#f5f0f0] shadow-sm transition hover:bg-accent-600 sm:gap-2 sm:px-3.5 sm:py-2 sm:text-sm"
       >
-        <LogIn className="size-4" />
+        <LogIn className="size-3.5 sm:size-4" />
         <span>Log in</span>
       </Link>
     )
@@ -70,7 +70,7 @@ export function AccountSwitcher() {
         onClick={() => setOpen((prev) => !prev)}
         aria-expanded={open}
         aria-haspopup="menu"
-        className="inline-flex max-w-[230px] items-center gap-2.5 rounded-full border border-primary-300/25 bg-background-100 py-1.5 pl-1.5 pr-3 text-sm font-medium text-text-950 transition hover:border-primary-300/50 hover:bg-background-200/70"
+        className="inline-flex max-w-[140px] min-w-0 items-center gap-2 rounded-full border border-primary-300/25 bg-background-100 py-1 pl-1 pr-2.5 text-xs font-medium text-text-950 transition hover:border-primary-300/50 hover:bg-background-200/70 sm:max-w-[220px] sm:gap-2.5 sm:py-1.5 sm:pl-1.5 sm:pr-3 sm:text-sm"
       >
         <Avatar
           name={activeAccount.name}
@@ -80,7 +80,7 @@ export function AccountSwitcher() {
         <span className="truncate">{activeAccount.name}</span>
         <ChevronDown
           className={cn(
-            'size-4 shrink-0 text-text-600 transition-transform',
+            'size-3.5 shrink-0 text-text-600 transition-transform sm:size-4',
             open && 'rotate-180',
           )}
         />
@@ -89,7 +89,7 @@ export function AccountSwitcher() {
       {open && (
         <div
           role="menu"
-          className="absolute right-0 z-50 mt-2 w-80 overflow-hidden rounded-2xl border border-primary-300/25 bg-background-100 shadow-2xl"
+          className="absolute right-0 z-50 mt-2 w-[min(20rem,calc(100vw-2rem))] overflow-hidden rounded-2xl border border-primary-300/25 bg-background-100 shadow-2xl"
         >
           <div className="flex items-center justify-between border-b border-primary-300/20 px-4 py-3">
             <span className="text-xs font-semibold uppercase tracking-wider text-text-600">
@@ -154,7 +154,7 @@ export function AccountSwitcher() {
                           {account.name}
                         </p>
                         {isActive && (
-                          <Check className="size-3.5 shrink-0 text-accent-500" />
+                          <Check className="size-3.5 shrink-0 text-emerald-500" />
                         )}
                       </div>
                       {account.username && (

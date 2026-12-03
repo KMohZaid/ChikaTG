@@ -12,7 +12,7 @@ export function App() {
     <ThemeProvider>
       <AccountProvider>
         <BrowserRouter>
-          <div className="flex min-h-screen flex-col bg-background-50 text-text-950">
+          <div className="flex min-h-screen flex-col overflow-x-clip bg-background-50 text-text-950">
             <Navbar />
             <main className="flex-1">
               <Routes>

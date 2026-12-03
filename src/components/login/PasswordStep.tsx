@@ -1,6 +1,6 @@
-import type { TelegramClient, User } from '@mtcute/web'
+import type { TelegramClient, tl, User } from '@mtcute/web'
 import { ChevronRight, Eye, EyeOff, LockKeyhole } from 'lucide-react'
-import { useState, type FormEvent } from 'react'
+import { useEffect, useState, type FormEvent } from 'react'
 import { friendlyTelegramError } from '../../lib/utils'
 import { DashRing } from '../loading-ui/DashRing'
 
@@ -12,8 +12,27 @@ interface PasswordStepProps {
 export function PasswordStep({ client, onSuccess }: PasswordStepProps) {
   const [password, setPassword] = useState('')
   const [showPassword, setShowPassword] = useState(false)
+  const [passwordObj, setPasswordObj] = useState<tl.account.RawPassword | null>(null)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
+
+  useEffect(() => {
+    let active = true
+    void (async () => {
+      try {
+        const res = await client.call({ _: 'account.getPassword' })
+        if (active && res._ === 'account.password') {
+          setPasswordObj(res)
+        }
+      } catch {
+        // Optional hint lookup; checkPassword still fetches password state if needed
+      }
+    })()
+
+    return () => {
+      active = false
+    }
+  }, [client])
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault()
@@ -25,7 +44,9 @@ export function PasswordStep({ client, onSuccess }: PasswordStepProps) {
     setLoading(true)
 
     try {
-      const user = await client.checkPassword({ password })
+      const user = await client.checkPassword(
+        passwordObj ? { password, passwordObj } : { password },
+      )
       onSuccess(user)
     } catch (err) {
       setError(friendlyTelegramError(err))
@@ -33,6 +54,8 @@ export function PasswordStep({ client, onSuccess }: PasswordStepProps) {
       setLoading(false)
     }
   }
+
+  const hint = passwordObj?.hint?.trim()
 
   return (
     <form onSubmit={handleSubmit} className="flex flex-col items-center text-center">
@@ -44,7 +67,14 @@ export function PasswordStep({ client, onSuccess }: PasswordStepProps) {
         Your Telegram account has an extra cloud password enabled.
       </p>
 
-      <div className="mt-6 flex w-full gap-2">
+      {hint && (
+        <div className="mt-4 w-full rounded-xl border border-primary-300/25 bg-background-50 px-3.5 py-2.5 text-left text-xs text-text-800">
+          <span className="font-semibold text-text-950">Password hint:</span>{' '}
+          <span className="break-words">{hint}</span>
+        </div>
+      )}
+
+      <div className="mt-5 flex w-full gap-2">
         <div className="relative flex-1">
           <input
             type={showPassword ? 'text' : 'password'}

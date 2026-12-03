@@ -11,6 +11,7 @@ import {
 } from '../lib/api-presets'
 import { isUnauthorizedSessionError } from '../lib/utils'
 import { deleteAccountStorage, getAccountDbName } from './account-store'
+import { clearCachedGroups } from './group-cache'
 import type { ConnectedAccount } from './types'
 
 const activeClients = new Map<string, TelegramClient>()
@@ -114,6 +115,7 @@ export async function disposeClient(accountId: string, wipeStorage = false): Pro
   }
 
   if (wipeStorage) {
+    clearCachedGroups(accountId)
     await deleteAccountStorage(accountId)
   }
 }

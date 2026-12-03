@@ -17,9 +17,12 @@
   - `searchMessages` takes **`fromUser: 'me'`** (not `fromId`) and returns total count on `res.total`.
   - Use `deleteMessagesById(chatId, ids, { revoke: true })` so deletions always apply for everyone.
 - **Group counting & Purge Run safety**:
+  - Load groups explicitly via `fetchAllGroupsResumable` (`messages.getDialogs` folder `0` active + folder `1` archived) cached in `localStorage` per Account (`chikatg:groups:<accountId>`), and keep `allGroupsRef` + state in sync without refetching when filters change.
   - Fetch sent message counts strictly on demand inside a Group's Memo Card (never iterate counts across the whole Group list).
   - Cap Verification Passes at 3 and stop early when `searchMessages` returns only IDs already attempted in the current pass (stuck system/protected messages).
+  - Wrap rate-limited Telegram calls with `withFloodWaitRetry` (`src/telegram/flood-wait.ts`) so `FLOOD_WAIT` counts down in a floating toast/card and auto-resumes from the exact cursor without wiping already-loaded groups.
   - Keep `AccountSwitcher` and PWA refresh actions disabled while a Purge Run is active.
+  - Keep `Navbar` free of extra nav links so mobile layouts never wrap or collide with `AccountSwitcher`.
 - **Local dev/preview servers**: Always bind to `127.0.0.1`, never `0.0.0.0`.
 
 ## Verification Commands

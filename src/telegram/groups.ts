@@ -1,12 +1,21 @@
-import type { Chat, Peer, TelegramClient } from '@mtcute/web'
+import {
+  Chat,
+  Dialog,
+  getMarkedPeerId,
+  Long,
+  type Peer,
+  type TelegramClient,
+  type tl,
+} from '@mtcute/web'
 import { uint8ToBase64 } from '../lib/utils'
 import { loadAvatarObjectUrl } from './client-manager'
+import { sleepWithSignal, withFloodWaitRetry } from './flood-wait'
 import type { EligibleGroup, GroupKind } from './types'
 
-export interface GroupSourceRef {
-  group: EligibleGroup
-  chat: Chat
-}
+export type ParsedGroupLookup =
+  | { kind: 'id'; rawBareId: string; candidateIds: number[] }
+  | { kind: 'username'; username: string }
+  | { kind: 'invite'; link: string }
 
 function getThumbDataUrl(chat: Chat): string | null {
   try {
@@ -43,49 +52,379 @@ export function classifyEligibleGroup(peer: Peer, isArchived: boolean): Eligible
   }
 }
 
-export async function fetchEligibleGroups(
-  client: TelegramClient,
-  options: {
-    includeArchived: boolean
-    signal?: AbortSignal
-    onBatch?: (groups: EligibleGroup[]) => void
-  },
-): Promise<{ groups: EligibleGroup[]; chatById: Map<number, Chat> }> {
-  const { includeArchived, signal, onBatch } = options
-  const seenIds = new Set<number>()
-  const groups: EligibleGroup[] = []
-  const chatById = new Map<number, Chat>()
+function uniqueNumbers(nums: number[]): number[] {
+  const seen = new Set<number>()
+  const out: number[] = []
+  for (const n of nums) {
+    if (Number.isSafeInteger(n) && n !== 0 && !seen.has(n)) {
+      seen.add(n)
+      out.push(n)
+    }
+  }
+  return out
+}
 
-  for await (const dialog of client.iterDialogs({
-    archived: includeArchived ? 'keep' : 'exclude',
-  })) {
-    if (signal?.aborted) break
+export function parseGroupLookupInput(raw: string): ParsedGroupLookup | null {
+  const trimmed = raw.trim()
+  if (!trimmed) return null
 
-    const group = classifyEligibleGroup(dialog.peer, dialog.isArchived)
-    if (!group || seenIds.has(group.id)) continue
-
-    seenIds.add(group.id)
-    groups.push(group)
-    chatById.set(group.id, dialog.peer as Chat)
-
-    if (groups.length % 12 === 0) {
-      onBatch?.([...groups])
+  // Private chat message links: https://t.me/c/1234/345 (or /c/1234/topic/345)
+  const privateLink = trimmed.match(
+    /^(?:https?:\/\/)?(?:t\.me|telegram\.me|telegram\.dog)\/c\/(\d+)(?:\/\d+)*\/?(?:\?.*)?$/i,
+  )
+  if (privateLink) {
+    const bare = privateLink[1]
+    return {
+      kind: 'id',
+      rawBareId: bare,
+      candidateIds: uniqueNumbers([
+        Number(`-100${bare}`),
+        -Number(bare),
+        Number(bare),
+      ]),
     }
   }
 
-  onBatch?.([...groups])
-  return { groups, chatById }
+  // Invite links: https://t.me/+xxxx or https://t.me/joinchat/xxxx
+  const inviteLink = trimmed.match(
+    /^(?:https?:\/\/)?(?:t\.me|telegram\.me|telegram\.dog)\/(?:\+|joinchat\/)[A-Za-z0-9_-]+\/?(?:\?.*)?$/i,
+  )
+  if (inviteLink) {
+    return {
+      kind: 'invite',
+      link: trimmed.startsWith('http') ? trimmed : `https://${trimmed}`,
+    }
+  }
+
+  // Public group links / message links: https://t.me/username or https://t.me/username/345
+  const publicLink = trimmed.match(
+    /^(?:https?:\/\/)?(?:t\.me|telegram\.me|telegram\.dog)\/([A-Za-z][A-Za-z0-9_]{2,})(?:\/\d+)*\/?(?:\?.*)?$/i,
+  )
+  if (publicLink) {
+    return {
+      kind: 'username',
+      username: publicLink[1],
+    }
+  }
+
+  // Numeric group ID: -1001234, -1234, or 1234
+  if (/^-?\d+$/.test(trimmed)) {
+    if (trimmed.startsWith('-100') && trimmed.length > 4) {
+      const bare = trimmed.slice(4)
+      return {
+        kind: 'id',
+        rawBareId: bare,
+        candidateIds: uniqueNumbers([Number(trimmed), -Number(bare), Number(bare)]),
+      }
+    }
+    if (trimmed.startsWith('-')) {
+      const bare = trimmed.slice(1)
+      return {
+        kind: 'id',
+        rawBareId: bare,
+        candidateIds: uniqueNumbers([Number(trimmed), Number(`-100${bare}`), Number(bare)]),
+      }
+    }
+    return {
+      kind: 'id',
+      rawBareId: trimmed,
+      candidateIds: uniqueNumbers([
+        Number(`-100${trimmed}`),
+        -Number(trimmed),
+        Number(trimmed),
+      ]),
+    }
+  }
+
+  // Bare username: @mygroup or mygroup
+  const usernameMatch = trimmed.match(/^@?([A-Za-z][A-Za-z0-9_]{2,})$/)
+  if (usernameMatch) {
+    return {
+      kind: 'username',
+      username: usernameMatch[1],
+    }
+  }
+
+  return null
+}
+
+export function matchesGroupSearch(group: EligibleGroup, rawQuery: string): boolean {
+  const q = rawQuery.trim().toLowerCase()
+  if (!q) return true
+
+  const cleanUsernameQuery = q.startsWith('@') ? q.slice(1) : q
+  if (group.title.toLowerCase().includes(q)) return true
+  if (group.username && group.username.toLowerCase().includes(cleanUsernameQuery)) return true
+
+  // Support searching by full marked ID (-100123456), ID without -100 (123456), or partial/half ID
+  if (/^-?\d+$/.test(q)) {
+    const full = String(group.id)
+    const abs = full.replace(/^-/, '')
+    const bare = full.startsWith('-100') ? full.slice(4) : abs
+    const qBare = q.startsWith('-100') ? q.slice(4) : q.replace(/^-/, '')
+    if (qBare.length > 0 && (full.includes(q) || abs.includes(qBare) || bare.includes(qBare))) {
+      return true
+    }
+  }
+
+  return false
+}
+
+export async function fetchAllGroupsResumable(
+  client: TelegramClient,
+  options: {
+    signal?: AbortSignal
+    pageDelayMs?: number
+    onProgress?: (groups: EligibleGroup[], phase: 'active' | 'archived') => void
+    onFloodWait?: (seconds: number) => void
+    sleep?: (ms: number, signal?: AbortSignal) => Promise<void>
+  } = {},
+): Promise<{ groups: EligibleGroup[]; chatById: Map<number, Chat> }> {
+  const {
+    signal,
+    pageDelayMs = 250,
+    onProgress,
+    onFloodWait,
+    sleep = sleepWithSignal,
+  } = options
+
+  const byId = new Map<number, EligibleGroup>()
+  const chatById = new Map<number, Chat>()
+
+  for (const folderId of [0, 1] as const) {
+    const phase = folderId === 0 ? 'active' : 'archived'
+    let offsetDate = 0
+    let offsetId = 0
+    let offsetPeer: tl.TypeInputPeer = { _: 'inputPeerEmpty' }
+    let prevCursor = ''
+
+    while (true) {
+      if (signal?.aborted) break
+
+      const raw = await withFloodWaitRetry(
+        () =>
+          client.call({
+            _: 'messages.getDialogs',
+            folderId,
+            offsetDate,
+            offsetId,
+            offsetPeer,
+            limit: 100,
+            hash: Long.ZERO,
+          }),
+        { signal, onFloodWait, sleep },
+      )
+
+      const dialogs = Dialog.parseTlDialogs(raw)
+      if (dialogs.length === 0) break
+
+      for (const dialog of dialogs) {
+        const archived = folderId === 1 || dialog.isArchived
+        const group = classifyEligibleGroup(dialog.peer, archived)
+        if (!group) continue
+
+        const existing = byId.get(group.id)
+        byId.set(group.id, {
+          ...group,
+          isArchived: existing ? existing.isArchived || archived : archived,
+        })
+        chatById.set(group.id, dialog.peer as Chat)
+      }
+
+      onProgress?.(Array.from(byId.values()), phase)
+
+      const last = dialogs[dialogs.length - 1]
+      offsetPeer = last.peer.inputPeer
+      offsetId = last.raw.topMessage
+      if (last.lastMessage) {
+        offsetDate = last.lastMessage.raw.date
+      }
+
+      const nextCursor = `${offsetId}:${offsetDate}:${getMarkedPeerId(offsetPeer)}`
+      if (nextCursor === prevCursor) break
+      prevCursor = nextCursor
+
+      if (pageDelayMs > 0) {
+        await sleep(pageDelayMs, signal)
+      }
+    }
+  }
+
+  return {
+    groups: Array.from(byId.values()),
+    chatById,
+  }
+}
+
+export async function lookupGroupByInput(
+  client: TelegramClient,
+  rawInput: string,
+  options: {
+    cachedGroups?: EligibleGroup[]
+    signal?: AbortSignal
+    onFloodWait?: (seconds: number) => void
+  } = {},
+): Promise<{ group: EligibleGroup; chat?: Chat }> {
+  const parsed = parseGroupLookupInput(rawInput)
+  if (!parsed) {
+    throw new Error(
+      'Enter a @username, group ID (like -100123456 or 123456), or message link (like https://t.me/c/1234/345).',
+    )
+  }
+
+  const cachedById = new Map<number, EligibleGroup>(
+    (options.cachedGroups ?? []).map((g) => [g.id, g]),
+  )
+
+  if (parsed.kind === 'id') {
+    let nonGroupHit = false
+
+    for (const candidateId of parsed.candidateIds) {
+      try {
+        const chat = await withFloodWaitRetry(() => client.getChat(candidateId), {
+          signal: options.signal,
+          onFloodWait: options.onFloodWait,
+        })
+        const isArchived = cachedById.get(chat.id)?.isArchived ?? false
+        const classified = classifyEligibleGroup(chat, isArchived)
+        if (classified) {
+          return { group: classified, chat }
+        }
+        if (chat.chatType === 'channel') {
+          nonGroupHit = true
+        }
+      } catch (err) {
+        if (options.signal?.aborted) throw err
+        // Check cached fallback for this ID if server lacks cached accessHash
+        const cached = cachedById.get(candidateId)
+        if (cached) {
+          return { group: cached }
+        }
+      }
+    }
+
+    if (nonGroupHit) {
+      throw new Error('That ID belongs to a broadcast channel, not a group.')
+    }
+
+    throw new Error(
+      "Couldn't open that group directly by ID yet. Click 'Load & cache my groups' below once so Telegram shares its access key with your browser, then try again.",
+    )
+  }
+
+  const target = parsed.kind === 'username' ? parsed.username : parsed.link
+  const chat = await withFloodWaitRetry(() => client.getChat(target), {
+    signal: options.signal,
+    onFloodWait: options.onFloodWait,
+  })
+  const isArchived = cachedById.get(chat.id)?.isArchived ?? false
+  const classified = classifyEligibleGroup(chat, isArchived)
+  if (!classified) {
+    throw new Error('That link or username points to a channel or user, not a group.')
+  }
+
+  return { group: classified, chat }
+}
+
+export async function searchGroupsOnTelegram(
+  client: TelegramClient,
+  rawQuery: string,
+  options: {
+    cachedGroups: EligibleGroup[]
+    signal?: AbortSignal
+    onFloodWait?: (seconds: number) => void
+  },
+): Promise<{ groups: EligibleGroup[]; chatById: Map<number, Chat> }> {
+  const { cachedGroups, signal, onFloodWait } = options
+  const cachedById = new Map<number, EligibleGroup>(cachedGroups.map((g) => [g.id, g]))
+  const results = new Map<number, EligibleGroup>()
+  const chatById = new Map<number, Chat>()
+
+  const trimmed = rawQuery.trim()
+  if (!trimmed) {
+    return { groups: cachedGroups, chatById }
+  }
+
+  // 1. Try direct exact lookup if query looks like a username, ID, or t.me link
+  if (parseGroupLookupInput(trimmed)) {
+    try {
+      const found = await lookupGroupByInput(client, trimmed, {
+        cachedGroups,
+        signal,
+        onFloodWait,
+      })
+      results.set(found.group.id, found.group)
+      if (found.chat) {
+        chatById.set(found.group.id, found.chat)
+      }
+    } catch (err) {
+      if (signal?.aborted) throw err
+    }
+  }
+
+  // 2. Query Telegram's contacts.search when >= 3 characters (for names/usernames)
+  const cleanSearch = trimmed.replace(/^@/, '')
+  if (cleanSearch.length >= 3 && !/^-?\d+$/.test(cleanSearch)) {
+    try {
+      const found = await withFloodWaitRetry(
+        () =>
+          client.call({
+            _: 'contacts.search',
+            q: cleanSearch,
+            limit: 50,
+          }),
+        { signal, onFloodWait },
+      )
+
+      const myPeerIds = new Set(found.myResults.map((p) => getMarkedPeerId(p)))
+      for (const rawChat of found.chats) {
+        const chat = new Chat(rawChat)
+        const archived = cachedById.get(chat.id)?.isArchived ?? false
+        const group = classifyEligibleGroup(chat, archived)
+        if (!group) continue
+        if (!myPeerIds.has(chat.id) && !chat.isMember) continue
+
+        results.set(group.id, group)
+        chatById.set(group.id, chat)
+      }
+    } catch (err) {
+      if (signal?.aborted) throw err
+    }
+  }
+
+  // 3. Merge any local cached matches (handles short queries, partial/half IDs, and archived groups)
+  for (const cached of cachedGroups) {
+    if (matchesGroupSearch(cached, trimmed) && !results.has(cached.id)) {
+      results.set(cached.id, cached)
+    }
+  }
+
+  return {
+    groups: Array.from(results.values()),
+    chatById,
+  }
 }
 
 export async function fetchOwnMessageCount(
   client: TelegramClient,
   chatId: number,
+  options: {
+    signal?: AbortSignal
+    onFloodWait?: (seconds: number) => void
+  } = {},
 ): Promise<number> {
-  const res = await client.searchMessages({
-    chatId,
-    fromUser: 'me',
-    limit: 1,
-  })
+  const res = await withFloodWaitRetry(
+    () =>
+      client.searchMessages({
+        chatId,
+        fromUser: 'me',
+        limit: 1,
+      }),
+    {
+      signal: options.signal,
+      onFloodWait: options.onFloodWait,
+    },
+  )
   return res.total
 }
 
