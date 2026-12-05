@@ -12,4 +12,5 @@ ChikaTG uses `vite-plugin-pwa` (Workbox) to cache hashed JS/CSS/WASM/font assets
 ## Consequences
 
 - Users get instant local loading of static assets while online visits always pull the newest `index.html`.
-- When a newer `/version.json` or waiting Service Worker is detected, ChikaTG shows a non-disruptive refresh banner and defers reload controls while a Purge Run is active.
+- `/version.json` mismatch against `__APP_VERSION__` is the source of truth for displaying the refresh banner; a waiting Service Worker whose remote version matches `__APP_VERSION__` is silently activated via `SKIP_WAITING` without reloading.
+- Clicking Refresh awaits `controllerchange` after `SKIP_WAITING` (with a short fallback timeout) before reloading, and reload controls stay deferred while a Purge Run is active.
