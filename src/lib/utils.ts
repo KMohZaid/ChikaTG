@@ -68,6 +68,15 @@ export function isSessionPasswordNeededError(err: unknown): boolean {
   return err instanceof Error && err.message.includes('SESSION_PASSWORD_NEEDED')
 }
 
+export function isSrpIdInvalidError(err: unknown): boolean {
+  if (tl.RpcError.is(err, 'SRP_ID_INVALID')) return true
+  if (err && typeof err === 'object') {
+    const text = (err as { text?: unknown }).text
+    if (text === 'SRP_ID_INVALID') return true
+  }
+  return err instanceof Error && err.message.includes('SRP_ID_INVALID')
+}
+
 export function isUnauthorizedSessionError(err: unknown): boolean {
   if (tl.RpcError.is(err)) {
     if (err.code === 401) return true
@@ -105,6 +114,8 @@ export function friendlyTelegramError(err: unknown): string {
         return 'That login code expired. Request a fresh code or start over.'
       case 'PASSWORD_HASH_INVALID':
         return 'Incorrect 2-Step Verification password. Please try again.'
+      case 'SRP_ID_INVALID':
+        return 'The verification challenge expired. Please submit your password again.'
       case 'API_ID_INVALID':
         return 'The selected API ID or API Hash was rejected by Telegram. Try another connection preset or check your custom keys.'
       case 'API_ID_PUBLISHED_FLOOD':
@@ -137,6 +148,9 @@ export function friendlyTelegramError(err: unknown): string {
     }
     if (cleaned.includes('PASSWORD_HASH_INVALID')) {
       return 'Incorrect 2-Step Verification password. Please try again.'
+    }
+    if (cleaned.includes('SRP_ID_INVALID')) {
+      return 'The verification challenge expired. Please submit your password again.'
     }
     if (cleaned.includes('WebSocket')) {
       return 'Could not reach Telegram right now. Check your internet connection and try again.'

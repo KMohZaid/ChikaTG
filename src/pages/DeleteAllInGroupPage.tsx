@@ -348,10 +348,9 @@ export function DeleteAllInGroupPage() {
         const client = await getActiveClient()
         for (const group of toFetch) {
           if (cancelled) break
-          const chat = chatMapRef.current.get(group.id)
-          if (!chat) continue
+          const chatOrId = chatMapRef.current.get(group.id) ?? group.id
           avatarRequestedRef.current.add(group.id)
-          const url = await fetchGroupAvatarUrl(activeAccount.id, client, chat)
+          const url = await fetchGroupAvatarUrl(activeAccount.id, client, chatOrId)
           if (url && !cancelled) {
             setGroupAvatars((prev) => ({ ...prev, [group.id]: url }))
           }

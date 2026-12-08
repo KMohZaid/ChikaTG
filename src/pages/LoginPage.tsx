@@ -120,7 +120,12 @@ export function LoginPage() {
 
       let avatarUrl: string | null = null
       if (user.photo) {
-        avatarUrl = await loadAvatarObjectUrl(accountId, 'self', client, user.photo.small)
+        avatarUrl = await loadAvatarObjectUrl(
+          accountId,
+          'self',
+          client,
+          user.photo.big ?? user.photo.small,
+        )
       }
 
       setDoneUser({ name: user.displayName, avatarUrl })

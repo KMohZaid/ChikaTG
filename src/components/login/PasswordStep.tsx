@@ -1,7 +1,7 @@
 import type { TelegramClient, tl, User } from '@mtcute/web'
 import { ChevronRight, Eye, EyeOff, LockKeyhole } from 'lucide-react'
-import { useEffect, useState, type FormEvent } from 'react'
-import { friendlyTelegramError } from '../../lib/utils'
+import { useCallback, useEffect, useState, type FormEvent } from 'react'
+import { friendlyTelegramError, isSrpIdInvalidError } from '../../lib/utils'
 import { DashRing } from '../loading-ui/DashRing'
 
 interface PasswordStepProps {
@@ -16,23 +16,32 @@ export function PasswordStep({ client, onSuccess }: PasswordStepProps) {
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
+  const fetchPasswordObj = useCallback(async () => {
+    try {
+      const res = await client.call({ _: 'account.getPassword' })
+      if (res._ === 'account.password') {
+        setPasswordObj(res)
+        return res
+      }
+    } catch {
+      // Optional hint lookup; checkPassword still fetches password state if needed
+    }
+    return null
+  }, [client])
+
   useEffect(() => {
     let active = true
     void (async () => {
-      try {
-        const res = await client.call({ _: 'account.getPassword' })
-        if (active && res._ === 'account.password') {
-          setPasswordObj(res)
-        }
-      } catch {
-        // Optional hint lookup; checkPassword still fetches password state if needed
+      const res = await fetchPasswordObj()
+      if (!active && res) {
+        // Ignore stale update if unmounted before completion
       }
     })()
 
     return () => {
       active = false
     }
-  }, [client])
+  }, [fetchPasswordObj])
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault()
@@ -49,6 +58,19 @@ export function PasswordStep({ client, onSuccess }: PasswordStepProps) {
       )
       onSuccess(user)
     } catch (err) {
+      if (isSrpIdInvalidError(err)) {
+        try {
+          const fresh = await fetchPasswordObj()
+          const user = await client.checkPassword(
+            fresh ? { password, passwordObj: fresh } : { password },
+          )
+          onSuccess(user)
+          return
+        } catch (retryErr) {
+          setError(friendlyTelegramError(retryErr))
+          return
+        }
+      }
       setError(friendlyTelegramError(err))
     } finally {
       setLoading(false)

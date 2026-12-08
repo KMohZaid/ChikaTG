@@ -1,6 +1,7 @@
 import type { EligibleGroup, GroupKind } from './types'
 
 const CACHE_KEY_PREFIX = 'chikatg:groups:'
+const TG_BACKUP_KEY_PREFIX = 'chikatg:groups:tg:'
 const VALID_KINDS = new Set<GroupKind>(['group', 'supergroup', 'forum'])
 
 export interface CachedGroupList {
@@ -10,6 +11,10 @@ export interface CachedGroupList {
 
 function getCacheKey(accountId: string): string {
   return `${CACHE_KEY_PREFIX}${accountId}`
+}
+
+function getTelegramBackupKey(telegramId: number): string {
+  return `${TG_BACKUP_KEY_PREFIX}${telegramId}`
 }
 
 function parseGroup(raw: unknown): EligibleGroup | null {
@@ -107,4 +112,82 @@ export function clearCachedGroups(
   } catch {
     // Ignore storage errors
   }
+}
+
+export function clearTelegramGroupBackup(
+  telegramId: number,
+  storage: Storage = window.localStorage,
+): void {
+  try {
+    storage.removeItem(getTelegramBackupKey(telegramId))
+  } catch {
+    // Ignore storage errors
+  }
+}
+
+/** Preserves an expiring Account's cached groups keyed by Telegram user ID before wiping its auth session. */
+export function preserveGroupsForTelegramUser(
+  accountId: string,
+  telegramId: number,
+  storage: Storage = window.localStorage,
+): void {
+  const cached = loadCachedGroups(accountId, storage)
+  if (!cached || cached.groups.length === 0) return
+
+  try {
+    storage.setItem(
+      getTelegramBackupKey(telegramId),
+      JSON.stringify({ updatedAt: cached.updatedAt, groups: cached.groups }),
+    )
+  } catch {
+    try {
+      const compact = cached.groups.map((g) => ({ ...g, thumbDataUrl: null }))
+      storage.setItem(
+        getTelegramBackupKey(telegramId),
+        JSON.stringify({ updatedAt: cached.updatedAt, groups: compact }),
+      )
+    } catch {
+      // Ignore storage quota errors
+    }
+  }
+}
+
+/** Restores cached groups from duplicate Accounts or an expired-session backup into the new Account ID. */
+export function restoreGroupsForTelegramUser(
+  targetAccountId: string,
+  telegramId: number,
+  sourceAccountIds: string[] = [],
+  storage: Storage = window.localStorage,
+): CachedGroupList | null {
+  const collected: EligibleGroup[] = []
+
+  for (const sourceId of sourceAccountIds) {
+    if (sourceId === targetAccountId) continue
+    const existing = loadCachedGroups(sourceId, storage)
+    if (existing?.groups.length) {
+      collected.push(...existing.groups)
+    }
+  }
+
+  try {
+    const rawBackup = storage.getItem(getTelegramBackupKey(telegramId))
+    if (rawBackup) {
+      const parsed = JSON.parse(rawBackup) as { groups?: unknown }
+      if (Array.isArray(parsed.groups)) {
+        for (const item of parsed.groups) {
+          const g = parseGroup(item)
+          if (g) collected.push(g)
+        }
+      }
+      storage.removeItem(getTelegramBackupKey(telegramId))
+    }
+  } catch {
+    // Ignore malformed backup
+  }
+
+  if (collected.length === 0) {
+    return loadCachedGroups(targetAccountId, storage)
+  }
+
+  return upsertCachedGroups(targetAccountId, collected, storage)
 }

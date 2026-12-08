@@ -1,7 +1,10 @@
 import { beforeEach, describe, expect, it } from 'vitest'
 import {
   clearCachedGroups,
+  clearTelegramGroupBackup,
   loadCachedGroups,
+  preserveGroupsForTelegramUser,
+  restoreGroupsForTelegramUser,
   saveCachedGroups,
   upsertCachedGroups,
 } from './group-cache'
@@ -47,5 +50,25 @@ describe('group-cache', () => {
 
     clearCachedGroups('acc-a')
     expect(loadCachedGroups('acc-a')).toBeNull()
+  })
+
+  it('preserves and restores cached groups across expired sessions and duplicate account IDs', () => {
+    saveCachedGroups('old-acc', [g1])
+    preserveGroupsForTelegramUser('old-acc', 999)
+    clearCachedGroups('old-acc')
+
+    saveCachedGroups('dup-acc', [g2])
+
+    const restored = restoreGroupsForTelegramUser('new-acc', 999, ['dup-acc'])
+    expect(restored?.groups).toHaveLength(2)
+    expect(loadCachedGroups('new-acc')?.groups.map((g) => g.id)).toEqual(
+      expect.arrayContaining([-1001, -1002]),
+    )
+
+    // Backup is consumed after restore, and explicit clear removes any pending backup
+    saveCachedGroups('new-acc', [g1])
+    preserveGroupsForTelegramUser('new-acc', 999)
+    clearTelegramGroupBackup(999)
+    expect(restoreGroupsForTelegramUser('fresh-acc', 999)).toBeNull()
   })
 })

@@ -431,9 +431,14 @@ export async function fetchOwnMessageCount(
 export async function fetchGroupAvatarUrl(
   accountId: string,
   client: TelegramClient,
-  chat: Chat,
+  chatOrId: Chat | number,
 ): Promise<string | null> {
-  const small = chat.photo?.small
-  if (!small) return null
-  return loadAvatarObjectUrl(accountId, `chat:${chat.id}`, client, small)
+  try {
+    const chat = typeof chatOrId === 'number' ? await client.getChat(chatOrId) : chatOrId
+    const photo = chat.photo?.big ?? chat.photo?.small
+    if (!photo) return null
+    return loadAvatarObjectUrl(accountId, `chat:${chat.id}`, client, photo)
+  } catch {
+    return null
+  }
 }

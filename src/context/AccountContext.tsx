@@ -22,6 +22,11 @@ import {
   registerLiveClient,
   signOutAndRemoveClient,
 } from '../telegram/client-manager'
+import {
+  clearTelegramGroupBackup,
+  preserveGroupsForTelegramUser,
+  restoreGroupsForTelegramUser,
+} from '../telegram/group-cache'
 import type { ConnectedAccount } from '../telegram/types'
 
 interface AccountContextValue {
@@ -55,6 +60,8 @@ export function AccountProvider({ children }: { children: ReactNode }) {
   const [authAlert, setAuthAlert] = useState<string | null>(null)
 
   const loadedAvatarsRef = useRef<Set<string>>(new Set())
+  const accountsRef = useRef<ConnectedAccount[]>(accounts)
+  accountsRef.current = accounts
 
   const activeAccount = useMemo(
     () => accounts.find((acc) => acc.id === activeAccountId) ?? accounts[0] ?? null,
@@ -85,12 +92,17 @@ export function AccountProvider({ children }: { children: ReactNode }) {
   }, [isPurging])
 
   const handleUnauthorized = useCallback((failedAccountId: string) => {
+    const target = accountsRef.current.find((a) => a.id === failedAccountId)
+    if (target) {
+      preserveGroupsForTelegramUser(failedAccountId, target.telegramId)
+    }
+
     setAccounts((prev) => {
-      const target = prev.find((a) => a.id === failedAccountId)
+      const existing = prev.find((a) => a.id === failedAccountId)
       const remaining = prev.filter((a) => a.id !== failedAccountId)
-      if (target) {
+      if (existing) {
         setAuthAlert(
-          `Your Telegram session for ${target.name} was signed out or expired. Please log in again.`,
+          `Your Telegram session for ${existing.name} was signed out or expired. Please log in again.`,
         )
       }
       setActiveAccountId((curr) => (curr === failedAccountId ? remaining[0]?.id ?? null : curr))
@@ -122,7 +134,12 @@ export function AccountProvider({ children }: { children: ReactNode }) {
         )
 
         if (me.photo) {
-          const url = await loadAvatarObjectUrl(account.id, 'self', client, me.photo.small)
+          const url = await loadAvatarObjectUrl(
+            account.id,
+            'self',
+            client,
+            me.photo.big ?? me.photo.small,
+          )
           if (url) {
             setAvatarUrls((prev) => ({ ...prev, [account.id]: url }))
           }
@@ -153,10 +170,17 @@ export function AccountProvider({ children }: { children: ReactNode }) {
 
   const registerLoggedInAccount = useCallback(
     async (account: ConnectedAccount, liveClient?: TelegramClient) => {
-      // Replace duplicate Telegram account cleanly so switching doesn't show duplicates
-      const duplicates = accounts.filter(
+      // Preserve cached groups from any previous/expired session of the same Telegram user
+      const duplicates = accountsRef.current.filter(
         (existing) => existing.telegramId === account.telegramId && existing.id !== account.id,
       )
+      restoreGroupsForTelegramUser(
+        account.id,
+        account.telegramId,
+        duplicates.map((dup) => dup.id),
+      )
+
+      // Replace duplicate Telegram account cleanly so switching doesn't show duplicates
       for (const dup of duplicates) {
         await disposeClient(dup.id, true)
       }
@@ -195,6 +219,7 @@ export function AccountProvider({ children }: { children: ReactNode }) {
       })
       loadedAvatarsRef.current.delete(accountId)
 
+      clearTelegramGroupBackup(target.telegramId)
       await signOutAndRemoveClient(target)
     },
     [accounts, isPurging],
