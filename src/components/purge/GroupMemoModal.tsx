@@ -11,6 +11,7 @@ import {
   X,
 } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import { useAccounts } from '../../context/AccountContext'
 import { formatCount, friendlyTelegramError } from '../../lib/utils'
 import { isAbortError } from '../../telegram/flood-wait'
@@ -179,12 +180,12 @@ export function GroupMemoModal({
     abortRef.current?.abort()
   }
 
-  return (
+  const dialog = (
     <div
       role="dialog"
       aria-modal="true"
       aria-labelledby="memo-card-title"
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-3 backdrop-blur-sm sm:p-4"
+      className="fixed inset-0 z-50 flex items-center justify-center overscroll-contain bg-black/75 p-3 backdrop-blur-sm sm:p-4"
       onClick={(e) => {
         if (e.target === e.currentTarget && !isRunning) {
           onClose()
@@ -505,4 +506,6 @@ export function GroupMemoModal({
       </div>
     </div>
   )
+
+  return typeof document !== 'undefined' ? createPortal(dialog, document.body) : dialog
 }
