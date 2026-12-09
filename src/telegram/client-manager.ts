@@ -17,6 +17,57 @@ import type { ConnectedAccount } from './types'
 const activeClients = new Map<string, TelegramClient>()
 const pendingConnections = new Map<string, Promise<TelegramClient>>()
 const avatarUrlCache = new Map<string, string>()
+const AVATAR_CACHE_NAME = 'chikatg-avatars-v1'
+
+function getAvatarCacheRequestUrl(accountId: string, cacheKey: string): string {
+  return `https://chikatg.local/avatars/${encodeURIComponent(accountId)}/${encodeURIComponent(cacheKey)}`
+}
+
+async function readPersistentAvatarBlob(
+  accountId: string,
+  cacheKey: string,
+): Promise<Blob | null> {
+  if (typeof caches === 'undefined') return null
+  try {
+    const cache = await caches.open(AVATAR_CACHE_NAME)
+    const match = await cache.match(getAvatarCacheRequestUrl(accountId, cacheKey))
+    if (!match) return null
+    return await match.blob()
+  } catch {
+    return null
+  }
+}
+
+async function writePersistentAvatarBlob(
+  accountId: string,
+  cacheKey: string,
+  blob: Blob,
+): Promise<void> {
+  if (typeof caches === 'undefined') return
+  try {
+    const cache = await caches.open(AVATAR_CACHE_NAME)
+    await cache.put(
+      getAvatarCacheRequestUrl(accountId, cacheKey),
+      new Response(blob, { headers: { 'Content-Type': blob.type || 'image/jpeg' } }),
+    )
+  } catch {
+    // Ignore CacheStorage quota or privacy-mode errors
+  }
+}
+
+async function clearPersistentAvatars(accountId: string): Promise<void> {
+  if (typeof caches === 'undefined') return
+  try {
+    const prefix = `https://chikatg.local/avatars/${encodeURIComponent(accountId)}/`
+    const cache = await caches.open(AVATAR_CACHE_NAME)
+    const keys = await cache.keys()
+    await Promise.all(
+      keys.filter((req) => req.url.startsWith(prefix)).map((req) => cache.delete(req)),
+    )
+  } catch {
+    // Ignore CacheStorage errors
+  }
+}
 
 export function createAccountId(): string {
   if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
@@ -116,6 +167,7 @@ export async function disposeClient(accountId: string, wipeStorage = false): Pro
 
   if (wipeStorage) {
     clearCachedGroups(accountId)
+    await clearPersistentAvatars(accountId)
     await deleteAccountStorage(accountId)
   }
 }
@@ -138,21 +190,52 @@ export async function signOutAndRemoveClient(account: ConnectedAccount): Promise
   await disposeClient(account.id, true)
 }
 
+export async function readCachedAvatarUrl(
+  accountId: string,
+  cacheKey: string,
+): Promise<string | null> {
+  const fullKey = `${accountId}:${cacheKey}`
+  const memCached = avatarUrlCache.get(fullKey)
+  if (memCached) return memCached
+
+  const blob = await readPersistentAvatarBlob(accountId, cacheKey)
+  if (!blob) return null
+
+  const objectUrl = URL.createObjectURL(blob)
+  avatarUrlCache.set(fullKey, objectUrl)
+  return objectUrl
+}
+
+export async function getCachedAvatarUrls(
+  accountId: string,
+  cacheKeys: string[],
+): Promise<Record<string, string>> {
+  const entries = await Promise.all(
+    cacheKeys.map(async (key) => [key, await readCachedAvatarUrl(accountId, key)] as const),
+  )
+  const result: Record<string, string> = {}
+  for (const [key, url] of entries) {
+    if (url) result[key] = url
+  }
+  return result
+}
+
 export async function loadAvatarObjectUrl(
   accountId: string,
   cacheKey: string,
   client: TelegramClient,
   location: FileDownloadLocation,
 ): Promise<string | null> {
-  const fullKey = `${accountId}:${cacheKey}`
-  const cached = avatarUrlCache.get(fullKey)
-  if (cached) return cached
+  const existing = await readCachedAvatarUrl(accountId, cacheKey)
+  if (existing) return existing
 
+  const fullKey = `${accountId}:${cacheKey}`
   try {
     const buffer = await client.downloadAsBuffer(location)
     const copy = new Uint8Array(buffer.byteLength)
     copy.set(buffer)
     const blob = new Blob([copy], { type: 'image/jpeg' })
+    void writePersistentAvatarBlob(accountId, cacheKey, blob)
     const objectUrl = URL.createObjectURL(blob)
     avatarUrlCache.set(fullKey, objectUrl)
     return objectUrl

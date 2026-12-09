@@ -5,6 +5,7 @@ import { AccountProvider } from './context/AccountContext'
 import { DeleteAllInGroupPage } from './pages/DeleteAllInGroupPage'
 import { HomePage } from './pages/HomePage'
 import { LoginPage } from './pages/LoginPage'
+import { UnreadsAcrossGroupsPage } from './pages/UnreadsAcrossGroupsPage'
 
 export function App() {
   return (
@@ -17,6 +18,7 @@ export function App() {
               <Route path="/" element={<HomePage />} />
               <Route path="/login" element={<LoginPage />} />
               <Route path="/delete-all-in-group" element={<DeleteAllInGroupPage />} />
+              <Route path="/unreads-across-groups" element={<UnreadsAcrossGroupsPage />} />
               <Route path="*" element={<Navigate to="/" replace />} />
             </Routes>
           </main>

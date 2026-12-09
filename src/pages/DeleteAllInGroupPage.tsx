@@ -15,20 +15,25 @@ import { DashRing } from '../components/loading-ui/DashRing'
 import { GroupCard } from '../components/purge/GroupCard'
 import { GroupMemoModal } from '../components/purge/GroupMemoModal'
 import { FloodWaitToast } from '../components/ui/FloodWaitToast'
+import { ProgressBar } from '../components/ui/ProgressBar'
 import { useAccounts } from '../context/AccountContext'
 import { cn, friendlyTelegramError } from '../lib/utils'
 import { isAbortError } from '../telegram/flood-wait'
+import { getCachedAvatarUrls } from '../telegram/client-manager'
 import {
   loadCachedGroups,
+  saveCachedDialogs,
   saveCachedGroups,
   upsertCachedGroups,
 } from '../telegram/group-cache'
 import {
   fetchAllGroupsResumable,
+  fetchDialogsCount,
   fetchGroupAvatarUrl,
   lookupGroupByInput,
   matchesGroupSearch,
   searchGroupsOnTelegram,
+  type DialogScanStats,
 } from '../telegram/groups'
 import type { EligibleGroup, GroupKind } from '../telegram/types'
 
@@ -65,6 +70,7 @@ export function DeleteAllInGroupPage() {
 
   const [loadingList, setLoadingList] = useState(false)
   const [listPhase, setListPhase] = useState<'active' | 'archived' | null>(null)
+  const [listStats, setListStats] = useState<DialogScanStats | null>(null)
   const [listError, setListError] = useState<string | null>(null)
 
   const [searchQuery, setSearchQuery] = useState('')
@@ -91,6 +97,7 @@ export function DeleteAllInGroupPage() {
     cancelOngoingNetwork()
     setSelectedGroup(null)
     setLookupError(null)
+    setListStats(null)
     setListError(null)
     setSearchResults(null)
     setSearchSubmittedQuery('')
@@ -197,6 +204,7 @@ export function DeleteAllInGroupPage() {
 
     setLoadingList(true)
     setListPhase('active')
+    setListStats(null)
     setListError(null)
     setSearchResults(null)
     setSearchSubmittedQuery('')
@@ -207,6 +215,30 @@ export function DeleteAllInGroupPage() {
 
     try {
       const client = await getActiveClient()
+      const counts = await fetchDialogsCount(client, {
+        signal: controller.signal,
+        onFloodWait: (seconds) => {
+          if (!controller.signal.aborted) {
+            setFloodWaitSeconds(seconds)
+          }
+        },
+      })
+
+      if (controller.signal.aborted) return
+
+      setListStats({
+        phase: 'active',
+        scannedInPhase: 0,
+        totalInPhase: counts.activeCount,
+        scannedTotal: 0,
+        totalKnownDialogs: counts.totalCount,
+        groupsCount: 0,
+        ignoredChannels: 0,
+        ignoredUsers: 0,
+        ignoredBots: 0,
+        ignoredOther: 0,
+      })
+
       const result = await fetchAllGroupsResumable(client, {
         signal: controller.signal,
         onFloodWait: (seconds) => {
@@ -214,9 +246,17 @@ export function DeleteAllInGroupPage() {
             setFloodWaitSeconds(seconds)
           }
         },
-        onProgress: (batch, phase) => {
+        onProgress: (batch, phase, stats, dialogs) => {
           if (controller.signal.aborted) return
           setListPhase(phase)
+          setListStats({
+            ...stats,
+            totalKnownDialogs: Math.max(
+              counts.totalCount,
+              stats.totalKnownDialogs ?? 0,
+              stats.scannedTotal,
+            ),
+          })
 
           for (const g of batch) {
             if (!seenIds.has(g.id)) {
@@ -240,6 +280,7 @@ export function DeleteAllInGroupPage() {
           allGroupsRef.current = combined
           setAllGroups(combined)
           const savedAt = saveCachedGroups(activeAccount.id, combined)
+          saveCachedDialogs(activeAccount.id, dialogs)
           setCacheUpdatedAt(savedAt)
         },
       })
@@ -250,7 +291,9 @@ export function DeleteAllInGroupPage() {
         }
         allGroupsRef.current = result.groups
         setAllGroups(result.groups)
+        setListStats(result.stats)
         const savedAt = saveCachedGroups(activeAccount.id, result.groups)
+        saveCachedDialogs(activeAccount.id, result.dialogs)
         setCacheUpdatedAt(savedAt)
       }
     } catch (err) {
@@ -344,9 +387,32 @@ export function DeleteAllInGroupPage() {
     if (toFetch.length === 0) return
 
     void (async () => {
+      const cached = await getCachedAvatarUrls(
+        activeAccount.id,
+        toFetch.map((g) => `chat:${g.id}`),
+      )
+      if (cancelled) return
+
+      const cachedUpdates: Record<number, string> = {}
+      const missing: typeof toFetch = []
+      for (const group of toFetch) {
+        const cachedUrl = cached[`chat:${group.id}`]
+        if (cachedUrl) {
+          avatarRequestedRef.current.add(group.id)
+          cachedUpdates[group.id] = cachedUrl
+        } else {
+          missing.push(group)
+        }
+      }
+      if (Object.keys(cachedUpdates).length > 0) {
+        setGroupAvatars((prev) => ({ ...prev, ...cachedUpdates }))
+      }
+
+      if (missing.length === 0) return
+
       try {
         const client = await getActiveClient()
-        for (const group of toFetch) {
+        for (const group of missing) {
           if (cancelled) break
           const chatOrId = chatMapRef.current.get(group.id) ?? group.id
           avatarRequestedRef.current.add(group.id)
@@ -459,48 +525,95 @@ export function DeleteAllInGroupPage() {
 
       {/* Section 2: Browse / Cache / Search Group List */}
       <section className="space-y-4">
-        <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-zinc-800 bg-zinc-900 p-4">
-          <div className="min-w-0">
-            <h2 className="font-heading text-xl text-zinc-50">Your group list</h2>
-            <p className="mt-0.5 text-xs text-zinc-400">
-              {loadingList
-                ? `Loading ${listPhase === 'archived' ? 'archived' : 'active'} groups (${allGroups.length} found so far)...`
-                : allGroups.length > 0
-                  ? `Cached ${allGroups.length} group${allGroups.length === 1 ? '' : 's'} on this browser${cacheUpdatedAt ? ` · Updated ${formatCachedTime(cacheUpdatedAt)}` : ''}.`
-                  : 'Load and cache your active & archived groups once so you can filter them instantly anytime.'}
-            </p>
-          </div>
+        <div className="space-y-3 rounded-2xl border border-zinc-800 bg-zinc-900 p-4">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="min-w-0">
+              <h2 className="font-heading text-xl text-zinc-50">Your group list</h2>
+              <p className="mt-0.5 text-xs text-zinc-400">
+                {loadingList
+                  ? `Scanning ${listPhase === 'archived' ? 'archived' : 'active'} chats (${allGroups.length} group${allGroups.length === 1 ? '' : 's'} found so far)...`
+                  : allGroups.length > 0
+                    ? `Cached ${allGroups.length} group${allGroups.length === 1 ? '' : 's'} on this browser${cacheUpdatedAt ? ` · Updated ${formatCachedTime(cacheUpdatedAt)}` : ''}.`
+                    : 'Load and cache your active & archived groups once so you can filter them instantly anytime.'}
+              </p>
+            </div>
 
-          <div className="flex flex-wrap items-center gap-2">
-            {loadingList && (
+            <div className="flex flex-wrap items-center gap-2">
+              {loadingList && (
+                <button
+                  type="button"
+                  onClick={() => listAbortRef.current?.abort()}
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-zinc-700 bg-zinc-950 px-3.5 py-2 text-xs font-semibold text-zinc-200 transition hover:bg-zinc-800"
+                >
+                  <Square className="size-3.5 text-red-400" />
+                  <span>Stop</span>
+                </button>
+              )}
+
               <button
                 type="button"
-                onClick={() => listAbortRef.current?.abort()}
-                className="inline-flex items-center gap-1.5 rounded-xl border border-zinc-700 bg-zinc-950 px-3.5 py-2 text-xs font-semibold text-zinc-200 transition hover:bg-zinc-800"
+                disabled={loadingList}
+                onClick={() => void handleLoadAndCacheGroups()}
+                className="inline-flex items-center gap-2 rounded-xl border border-zinc-700 bg-zinc-950 px-4 py-2 text-xs font-semibold text-zinc-100 transition hover:bg-zinc-800 disabled:opacity-50 sm:text-sm"
               >
-                <Square className="size-3.5 text-red-400" />
-                <span>Stop</span>
+                {loadingList ? (
+                  <DashRing className="size-4 text-blue-400" />
+                ) : allGroups.length > 0 ? (
+                  <RefreshCw className="size-4 text-blue-400" />
+                ) : (
+                  <FolderSync className="size-4 text-blue-400" />
+                )}
+                <span>
+                  {allGroups.length > 0 ? 'Refresh & cache list' : 'Load & cache my groups'}
+                </span>
               </button>
-            )}
-
-            <button
-              type="button"
-              disabled={loadingList}
-              onClick={() => void handleLoadAndCacheGroups()}
-              className="inline-flex items-center gap-2 rounded-xl border border-zinc-700 bg-zinc-950 px-4 py-2 text-xs font-semibold text-zinc-100 transition hover:bg-zinc-800 disabled:opacity-50 sm:text-sm"
-            >
-              {loadingList ? (
-                <DashRing className="size-4 text-blue-400" />
-              ) : allGroups.length > 0 ? (
-                <RefreshCw className="size-4 text-blue-400" />
-              ) : (
-                <FolderSync className="size-4 text-blue-400" />
-              )}
-              <span>
-                {allGroups.length > 0 ? 'Refresh & cache list' : 'Load & cache my groups'}
-              </span>
-            </button>
+            </div>
           </div>
+
+          {listStats && (loadingList || listStats.scannedTotal > 0) && (
+            <div className="space-y-2.5 rounded-xl border border-zinc-800/80 bg-zinc-950/70 p-3">
+              {loadingList && (
+                <ProgressBar
+                  value={listStats.scannedTotal}
+                  max={listStats.totalKnownDialogs ?? Math.max(listStats.scannedTotal, 1)}
+                  label={
+                    listStats.phase === 'archived'
+                      ? 'Scanning archived chats...'
+                      : 'Scanning active chats...'
+                  }
+                />
+              )}
+
+              <div className="flex flex-wrap items-center gap-2 text-xs text-zinc-300">
+                <span className="rounded-full border border-emerald-500/30 bg-emerald-500/15 px-2.5 py-0.5 font-semibold text-emerald-300">
+                  {listStats.groupsCount.toLocaleString()} group
+                  {listStats.groupsCount === 1 ? '' : 's'}
+                </span>
+                <span className="text-zinc-400">
+                  Ignored:{' '}
+                  <span className="font-medium text-zinc-200">
+                    {listStats.ignoredChannels.toLocaleString()} channels
+                  </span>
+                  {' · '}
+                  <span className="font-medium text-zinc-200">
+                    {listStats.ignoredUsers.toLocaleString()} users
+                  </span>
+                  {' · '}
+                  <span className="font-medium text-zinc-200">
+                    {listStats.ignoredBots.toLocaleString()} bots
+                  </span>
+                  {listStats.ignoredOther > 0 && (
+                    <>
+                      {' · '}
+                      <span className="font-medium text-zinc-200">
+                        {listStats.ignoredOther.toLocaleString()} other
+                      </span>
+                    </>
+                  )}
+                </span>
+              </div>
+            </div>
+          )}
         </div>
 
         {/* Search + Filter Controls */}

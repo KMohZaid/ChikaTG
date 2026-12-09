@@ -1,8 +1,10 @@
 import { Long, tl, type Peer, type TelegramClient } from '@mtcute/web'
 import { describe, expect, it, vi } from 'vitest'
 import {
+  buildTelegramChatLink,
   classifyEligibleGroup,
   fetchAllGroupsResumable,
+  fetchDialogsCount,
   lookupGroupByInput,
   matchesGroupSearch,
   parseGroupLookupInput,
@@ -275,5 +277,128 @@ describe('fetchAllGroupsResumable', () => {
     expect(res.groups).toHaveLength(2)
     expect(res.groups.find((g) => g.title === 'Active Group')?.isArchived).toBe(false)
     expect(res.groups.find((g) => g.title === 'Archived Group')?.isArchived).toBe(true)
+  })
+
+  it('fetches total dialog counts and tracks groups vs ignored channels, users, and bots', async () => {
+    const makeChannelChat = (id: number, title: string, megagroup: boolean): tl.RawChannel => ({
+      _: 'channel',
+      id,
+      title,
+      accessHash: Long.fromNumber(id * 10),
+      date: 1700000000,
+      megagroup,
+      broadcast: !megagroup,
+      photo: { _: 'chatPhotoEmpty' },
+    })
+
+    const makeUser = (id: number, firstName: string, bot = false): tl.RawUser => ({
+      _: 'user',
+      id,
+      firstName,
+      accessHash: Long.fromNumber(id * 10),
+      bot,
+    })
+
+    const makeDialog = (peer: tl.TypePeer, topMessage: number, folderId?: number): tl.RawDialog => ({
+      _: 'dialog',
+      peer,
+      topMessage,
+      readInboxMaxId: topMessage,
+      readOutboxMaxId: topMessage,
+      unreadCount: 0,
+      unreadMentionsCount: 0,
+      unreadReactionsCount: 0,
+      unreadPollVotesCount: 0,
+      notifySettings: { _: 'peerNotifySettings' },
+      folderId,
+    })
+
+    const makeMessage = (peerId: tl.TypePeer, id: number, date: number): tl.RawMessage => ({
+      _: 'message',
+      id,
+      peerId,
+      date,
+      message: 'hi',
+    })
+
+    const countCall = vi.fn(async (req: { _: string; folderId?: number }) => {
+      if (req.folderId === 0) {
+        return {
+          _: 'messages.dialogsSlice',
+          count: 42,
+          dialogs: [],
+          messages: [],
+          chats: [],
+          users: [],
+        }
+      }
+      return {
+        _: 'messages.dialogs',
+        dialogs: [makeDialog({ _: 'peerChannel', channelId: 99 }, 1, 1)],
+        messages: [],
+        chats: [makeChannelChat(99, 'Arch', true)],
+        users: [],
+      }
+    })
+
+    const counts = await fetchDialogsCount({ call: countCall } as unknown as TelegramClient, {
+      sleep: async () => {},
+    })
+    expect(counts).toEqual({ activeCount: 42, archivedCount: 1, totalCount: 43 })
+
+    let folder0Sent = false
+    const scanCall = vi.fn(async (req: { _: string; folderId?: number }) => {
+      if (req.folderId === 0 && !folder0Sent) {
+        folder0Sent = true
+        return {
+          _: 'messages.dialogsSlice',
+          count: 4,
+          dialogs: [
+            makeDialog({ _: 'peerChannel', channelId: 10 }, 10),
+            makeDialog({ _: 'peerChannel', channelId: 11 }, 11),
+            makeDialog({ _: 'peerUser', userId: 12 }, 12),
+            makeDialog({ _: 'peerUser', userId: 13 }, 13),
+          ],
+          messages: [
+            makeMessage({ _: 'peerChannel', channelId: 10 }, 10, 1700000100),
+            makeMessage({ _: 'peerChannel', channelId: 11 }, 11, 1700000101),
+            makeMessage({ _: 'peerUser', userId: 12 }, 12, 1700000102),
+            makeMessage({ _: 'peerUser', userId: 13 }, 13, 1700000103),
+          ],
+          chats: [
+            makeChannelChat(10, 'My Group', true),
+            makeChannelChat(11, 'News Channel', false),
+          ],
+          users: [makeUser(12, 'Alice', false), makeUser(13, 'HelperBot', true)],
+        }
+      }
+      return {
+        _: 'messages.dialogs',
+        dialogs: [],
+        messages: [],
+        chats: [],
+        users: [],
+      }
+    })
+
+    const res = await fetchAllGroupsResumable({ call: scanCall } as unknown as TelegramClient, {
+      pageDelayMs: 0,
+      sleep: async () => {},
+    })
+
+    expect(res.stats.groupsCount).toBe(1)
+    expect(res.stats.ignoredChannels).toBe(1)
+    expect(res.stats.ignoredUsers).toBe(1)
+    expect(res.stats.ignoredBots).toBe(1)
+    expect(res.stats.scannedTotal).toBe(4)
+    expect(res.dialogs).toHaveLength(4)
+    expect(buildTelegramChatLink({ id: -100123456, username: 'mygroup' })).toEqual({
+      url: 'https://t.me/mygroup',
+      isPrivate: false,
+    })
+    expect(buildTelegramChatLink({ id: -100123456, username: null })).toEqual({
+      url: 'https://t.me/c/123456/1',
+      isPrivate: true,
+    })
   })
 })

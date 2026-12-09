@@ -1,4 +1,4 @@
-import { ArrowRight, CheckCircle2, Lock, Shield, Sparkles, Sticker, Trash2 } from 'lucide-react'
+import { ArrowRight, AtSign, CheckCircle2, Lock, Shield, Sparkles, Sticker, Trash2 } from 'lucide-react'
 import { Link } from 'react-router-dom'
 import { useAccounts } from '../context/AccountContext'
 
@@ -33,6 +33,15 @@ export function HomePage() {
             >
               <Trash2 className="size-4" />
               <span>Delete All My Messages in a Group</span>
+              <ArrowRight className="size-4" />
+            </Link>
+
+            <Link
+              to="/unreads-across-groups"
+              className="inline-flex items-center gap-2 rounded-2xl bg-blue-600 px-5 py-3.5 text-sm font-semibold text-white shadow-lg transition hover:bg-blue-500"
+            >
+              <AtSign className="size-4" />
+              <span>Unreads Across Groups</span>
               <ArrowRight className="size-4" />
             </Link>
 
@@ -110,6 +119,31 @@ export function HomePage() {
             </span>
           </Link>
 
+          <Link
+            to="/unreads-across-groups"
+            className="group flex flex-col justify-between rounded-3xl border border-zinc-800 bg-zinc-900 p-6 transition hover:-translate-y-0.5 hover:border-blue-500/60"
+          >
+            <div>
+              <div className="flex items-center justify-between">
+                <span className="flex size-11 items-center justify-center rounded-2xl bg-blue-500/15 text-blue-400">
+                  <AtSign className="size-5" />
+                </span>
+                <span className="rounded-full border border-emerald-500/30 bg-emerald-500/15 px-2.5 py-0.5 text-xs font-semibold text-emerald-400">
+                  Live
+                </span>
+              </div>
+              <h3 className="mt-5 font-heading text-2xl text-zinc-50">
+                Unreads Across Groups
+              </h3>
+              <p className="mt-2 text-sm leading-relaxed text-zinc-400">
+                Inspect unread mentions, reactions, poll votes, and messages across groups, grouped by forum topic, and mark them as read.
+              </p>
+            </div>
+            <span className="mt-6 inline-flex items-center gap-1.5 text-sm font-semibold text-blue-400 group-hover:underline">
+              Open tool <ArrowRight className="size-4" />
+            </span>
+          </Link>
+
           <div className="flex flex-col justify-between rounded-3xl border border-zinc-800 bg-zinc-900/70 p-6 opacity-90">
             <div>
               <div className="flex items-center justify-between">
@@ -129,28 +163,6 @@ export function HomePage() {
             </div>
             <span className="mt-6 text-xs font-medium text-zinc-500">
               In development
-            </span>
-          </div>
-
-          <div className="flex flex-col justify-between rounded-3xl border border-zinc-800/80 bg-zinc-900/50 p-6 opacity-80">
-            <div>
-              <div className="flex items-center justify-between">
-                <span className="flex size-11 items-center justify-center rounded-2xl bg-zinc-800/80 text-zinc-300">
-                  <Sparkles className="size-5" />
-                </span>
-                <span className="rounded-full bg-zinc-800 px-2.5 py-0.5 text-xs font-semibold text-zinc-400">
-                  Planned
-                </span>
-              </div>
-              <h3 className="mt-5 font-heading text-2xl text-zinc-50">
-                More Everyday Utilities
-              </h3>
-              <p className="mt-2 text-sm leading-relaxed text-zinc-400">
-                Bulk leave inactive groups, export saved media lists, and clean up old drafts — all from one calm workspace.
-              </p>
-            </div>
-            <span className="mt-6 text-xs font-medium text-zinc-500">
-              More tools on the way
             </span>
           </div>
         </div>

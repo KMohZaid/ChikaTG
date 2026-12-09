@@ -14,6 +14,8 @@ export interface ConnectedAccount {
 
 export type GroupKind = 'group' | 'supergroup' | 'forum'
 
+export type DialogKind = GroupKind | 'channel' | 'user' | 'bot'
+
 export interface EligibleGroup {
   id: number
   title: string
@@ -23,6 +25,22 @@ export interface EligibleGroup {
   isArchived: boolean
   thumbDataUrl: string | null
   hasPhoto: boolean
+}
+
+export interface CachedDialog {
+  id: number
+  title: string
+  username: string | null
+  kind: DialogKind
+  membersCount: number | null
+  isArchived: boolean
+  hasPhoto: boolean
+  unreadCount: number
+  unreadMentionsCount: number
+  unreadReactionsCount: number
+  unreadPollVotesCount: number
+  isBanned?: boolean
+  isDeactivated?: boolean
 }
 
 export type PurgePhase =

@@ -199,7 +199,6 @@ export function GroupMemoModal({
             <Avatar
               name={group.title}
               src={avatarUrl}
-              thumbSrc={group.thumbDataUrl}
               size="lg"
             />
             <div className="min-w-0 flex-1">

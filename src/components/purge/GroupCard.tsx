@@ -25,7 +25,6 @@ export function GroupCard({ group, avatarUrl, onSelect }: GroupCardProps) {
       <Avatar
         name={group.title}
         src={avatarUrl}
-        thumbSrc={group.thumbDataUrl}
         size="md"
       />
 

@@ -10,7 +10,7 @@ import {
 import { uint8ToBase64 } from '../lib/utils'
 import { loadAvatarObjectUrl } from './client-manager'
 import { sleepWithSignal, withFloodWaitRetry } from './flood-wait'
-import type { EligibleGroup, GroupKind } from './types'
+import type { CachedDialog, DialogKind, EligibleGroup, GroupKind } from './types'
 
 export type ParsedGroupLookup =
   | { kind: 'id'; rawBareId: string; candidateIds: number[] }
@@ -49,6 +49,71 @@ export function classifyEligibleGroup(peer: Peer, isArchived: boolean): Eligible
     isArchived,
     thumbDataUrl: getThumbDataUrl(peer),
     hasPhoto: Boolean(peer.photo),
+  }
+}
+
+export function classifyDialog(dialog: Dialog, isArchived: boolean): CachedDialog {
+  const peer = dialog.peer
+  let kind: DialogKind = 'group'
+  let title = 'Untitled chat'
+  let username: string | null = null
+  let membersCount: number | null = null
+  let hasPhoto = false
+  let isBanned = false
+  let isDeactivated = false
+
+  if (peer.type === 'user') {
+    kind = peer.isBot ? 'bot' : 'user'
+    title = peer.displayName || peer.username || 'Telegram User'
+    username = peer.username
+    hasPhoto = Boolean(peer.photo)
+  } else {
+    kind =
+      peer.chatType === 'channel'
+        ? 'channel'
+        : peer.isForum
+          ? 'forum'
+          : peer.chatType === 'supergroup'
+            ? 'supergroup'
+            : 'group'
+    title = peer.title || 'Untitled chat'
+    username = peer.username
+    membersCount = peer.membersCount
+    hasPhoto = Boolean(peer.photo)
+    isBanned = Boolean(peer.isBanned)
+    isDeactivated = peer.raw._ === 'chat' && Boolean(peer.raw.deactivated)
+  }
+
+  return {
+    id: peer.id,
+    title,
+    username,
+    kind,
+    membersCount,
+    isArchived,
+    hasPhoto,
+    unreadCount: dialog.unreadCount,
+    unreadMentionsCount: dialog.unreadMentionsCount,
+    unreadReactionsCount: dialog.unreadReactionsCount,
+    unreadPollVotesCount: dialog.unreadPollVotesCount,
+    isBanned,
+    isDeactivated,
+  }
+}
+
+export function buildTelegramChatLink(
+  dialog: Pick<CachedDialog, 'id' | 'username'>,
+): { url: string; isPrivate: boolean } {
+  if (dialog.username) {
+    return {
+      url: `https://t.me/${dialog.username}`,
+      isPrivate: false,
+    }
+  }
+  const bareId = String(dialog.id).replace(/^-100/, '').replace(/^-/, '')
+  return {
+    url: `https://t.me/c/${bareId}/1`,
+    isPrivate: true,
   }
 }
 
@@ -148,7 +213,10 @@ export function parseGroupLookupInput(raw: string): ParsedGroupLookup | null {
   return null
 }
 
-export function matchesGroupSearch(group: EligibleGroup, rawQuery: string): boolean {
+export function matchesGroupSearch(
+  group: Pick<EligibleGroup, 'id' | 'title' | 'username'>,
+  rawQuery: string,
+): boolean {
   const q = rawQuery.trim().toLowerCase()
   if (!q) return true
 
@@ -170,16 +238,82 @@ export function matchesGroupSearch(group: EligibleGroup, rawQuery: string): bool
   return false
 }
 
+export interface DialogScanStats {
+  phase: 'active' | 'archived'
+  scannedInPhase: number
+  totalInPhase: number | null
+  scannedTotal: number
+  totalKnownDialogs: number | null
+  groupsCount: number
+  ignoredChannels: number
+  ignoredUsers: number
+  ignoredBots: number
+  ignoredOther: number
+}
+
+function extractDialogsTotalCount(raw: tl.messages.TypeDialogs): number | null {
+  if (raw._ === 'messages.dialogsSlice') return raw.count
+  if (raw._ === 'messages.dialogs') return raw.dialogs.length
+  return null
+}
+
+/** mtcute equivalent of Pyrogram/Kurigram get_dialogs_count across active and archived folders. */
+export async function fetchDialogsCount(
+  client: TelegramClient,
+  options: {
+    signal?: AbortSignal
+    onFloodWait?: (seconds: number) => void
+    sleep?: (ms: number, signal?: AbortSignal) => Promise<void>
+  } = {},
+): Promise<{ activeCount: number; archivedCount: number; totalCount: number }> {
+  const { signal, onFloodWait, sleep = sleepWithSignal } = options
+  const counts: Record<0 | 1, number> = { 0: 0, 1: 0 }
+
+  for (const folderId of [0, 1] as const) {
+    if (signal?.aborted) break
+    const raw = await withFloodWaitRetry(
+      () =>
+        client.call({
+          _: 'messages.getDialogs',
+          folderId,
+          offsetDate: 0,
+          offsetId: 0,
+          offsetPeer: { _: 'inputPeerEmpty' },
+          limit: 1,
+          hash: Long.ZERO,
+        }),
+      { signal, onFloodWait, sleep },
+    )
+    counts[folderId] = extractDialogsTotalCount(raw) ?? 0
+  }
+
+  return {
+    activeCount: counts[0],
+    archivedCount: counts[1],
+    totalCount: counts[0] + counts[1],
+  }
+}
+
 export async function fetchAllGroupsResumable(
   client: TelegramClient,
   options: {
     signal?: AbortSignal
     pageDelayMs?: number
-    onProgress?: (groups: EligibleGroup[], phase: 'active' | 'archived') => void
+    onProgress?: (
+      groups: EligibleGroup[],
+      phase: 'active' | 'archived',
+      stats: DialogScanStats,
+      dialogs: CachedDialog[],
+    ) => void
     onFloodWait?: (seconds: number) => void
     sleep?: (ms: number, signal?: AbortSignal) => Promise<void>
   } = {},
-): Promise<{ groups: EligibleGroup[]; chatById: Map<number, Chat> }> {
+): Promise<{
+  groups: EligibleGroup[]
+  dialogs: CachedDialog[]
+  chatById: Map<number, Chat>
+  stats: DialogScanStats
+}> {
   const {
     signal,
     pageDelayMs = 250,
@@ -189,10 +323,34 @@ export async function fetchAllGroupsResumable(
   } = options
 
   const byId = new Map<number, EligibleGroup>()
+  const dialogsById = new Map<number, CachedDialog>()
   const chatById = new Map<number, Chat>()
+  const seenDialogIds = new Set<number>()
+  const folderTotals: { active: number | null; archived: number | null } = {
+    active: null,
+    archived: null,
+  }
+  let ignoredChannels = 0
+  let ignoredUsers = 0
+  let ignoredBots = 0
+  let ignoredOther = 0
+
+  let lastStats: DialogScanStats = {
+    phase: 'active',
+    scannedInPhase: 0,
+    totalInPhase: null,
+    scannedTotal: 0,
+    totalKnownDialogs: null,
+    groupsCount: 0,
+    ignoredChannels: 0,
+    ignoredUsers: 0,
+    ignoredBots: 0,
+    ignoredOther: 0,
+  }
 
   for (const folderId of [0, 1] as const) {
     const phase = folderId === 0 ? 'active' : 'archived'
+    const phaseSeenIds = new Set<number>()
     let offsetDate = 0
     let offsetId = 0
     let offsetPeer: tl.TypeInputPeer = { _: 'inputPeerEmpty' }
@@ -215,23 +373,72 @@ export async function fetchAllGroupsResumable(
         { signal, onFloodWait, sleep },
       )
 
+      if (folderTotals[phase] === null) {
+        folderTotals[phase] = extractDialogsTotalCount(raw)
+      }
+
       const dialogs = Dialog.parseTlDialogs(raw)
       if (dialogs.length === 0) break
 
       for (const dialog of dialogs) {
-        const archived = folderId === 1 || dialog.isArchived
-        const group = classifyEligibleGroup(dialog.peer, archived)
-        if (!group) continue
+        const peer = dialog.peer
+        phaseSeenIds.add(peer.id)
 
-        const existing = byId.get(group.id)
-        byId.set(group.id, {
-          ...group,
-          isArchived: existing ? existing.isArchived || archived : archived,
+        const archived = folderId === 1 || dialog.isArchived
+        const classifiedDialog = classifyDialog(dialog, archived)
+        const prevDialog = dialogsById.get(classifiedDialog.id)
+        dialogsById.set(classifiedDialog.id, {
+          ...classifiedDialog,
+          isArchived: prevDialog ? prevDialog.isArchived || archived : archived,
         })
-        chatById.set(group.id, dialog.peer as Chat)
+
+        const group = classifyEligibleGroup(peer, archived)
+        if (group) {
+          seenDialogIds.add(peer.id)
+          const existing = byId.get(group.id)
+          byId.set(group.id, {
+            ...group,
+            isArchived: existing ? existing.isArchived || archived : archived,
+          })
+          chatById.set(group.id, peer as Chat)
+        } else if (!seenDialogIds.has(peer.id)) {
+          seenDialogIds.add(peer.id)
+          if (peer.type === 'user') {
+            if (peer.isBot) ignoredBots++
+            else ignoredUsers++
+          } else if (peer.type === 'chat' && peer.chatType === 'channel') {
+            ignoredChannels++
+          } else {
+            ignoredOther++
+          }
+        }
       }
 
-      onProgress?.(Array.from(byId.values()), phase)
+      const phaseTotal = folderTotals[phase]
+      const knownTotal =
+        folderTotals.active !== null || folderTotals.archived !== null
+          ? Math.max((folderTotals.active ?? 0) + (folderTotals.archived ?? 0), seenDialogIds.size)
+          : null
+
+      lastStats = {
+        phase,
+        scannedInPhase: phaseSeenIds.size,
+        totalInPhase: phaseTotal !== null ? Math.max(phaseTotal, phaseSeenIds.size) : null,
+        scannedTotal: seenDialogIds.size,
+        totalKnownDialogs: knownTotal,
+        groupsCount: byId.size,
+        ignoredChannels,
+        ignoredUsers,
+        ignoredBots,
+        ignoredOther,
+      }
+
+      onProgress?.(
+        Array.from(byId.values()),
+        phase,
+        lastStats,
+        Array.from(dialogsById.values()),
+      )
 
       const last = dialogs[dialogs.length - 1]
       offsetPeer = last.peer.inputPeer
@@ -252,7 +459,9 @@ export async function fetchAllGroupsResumable(
 
   return {
     groups: Array.from(byId.values()),
+    dialogs: Array.from(dialogsById.values()),
     chatById,
+    stats: lastStats,
   }
 }
 

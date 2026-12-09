@@ -1,0 +1,500 @@
+import type { TelegramClient } from '@mtcute/web'
+import {
+  Archive,
+  BarChart3,
+  CheckCheck,
+  ExternalLink,
+  FileText,
+  Hash,
+  Headphones,
+  Mic,
+  Play,
+  RefreshCw,
+  Sticker,
+  X,
+} from 'lucide-react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
+import { friendlyTelegramError } from '../../lib/utils'
+import { loadAvatarObjectUrl } from '../../telegram/client-manager'
+import { isAbortError } from '../../telegram/flood-wait'
+import type { CachedDialog, DialogKind } from '../../telegram/types'
+import {
+  buildTelegramMessageLink,
+  fetchUnreadMessagesForDialog,
+  markDialogUnreadsAsRead,
+  type UnreadMessageItem,
+  type UnreadMetric,
+} from '../../telegram/unreads'
+import { DashRing } from '../loading-ui/DashRing'
+import { Avatar } from '../ui/Avatar'
+
+interface UnreadInspectModalProps {
+  accountId: string
+  dialog: CachedDialog
+  avatarUrl?: string | null
+  metric: Exclude<UnreadMetric, 'messages'>
+  getClient: () => Promise<TelegramClient>
+  onMarkedAsRead: (dialogId: number) => void
+  onClose: () => void
+}
+
+const METRIC_LABELS: Record<Exclude<UnreadMetric, 'messages'>, string> = {
+  mentions: 'Unread Mentions',
+  reactions: 'Unread Reactions',
+  pollVotes: 'Unread Poll Votes',
+}
+
+const KIND_LABELS: Record<DialogKind, string> = {
+  group: 'Basic Group',
+  supergroup: 'Supergroup',
+  forum: 'Forum',
+  channel: 'Channel',
+  user: 'User',
+  bot: 'Bot',
+}
+
+function formatMessageTime(date: Date): string {
+  try {
+    return date.toLocaleString([], {
+      month: 'short',
+      day: 'numeric',
+      hour: '2-digit',
+      minute: '2-digit',
+    })
+  } catch {
+    return ''
+  }
+}
+
+export function UnreadInspectModal({
+  accountId,
+  dialog,
+  avatarUrl,
+  metric,
+  getClient,
+  onMarkedAsRead,
+  onClose,
+}: UnreadInspectModalProps) {
+  const abortRef = useRef<AbortController | null>(null)
+  const toastTimerRef = useRef<number | null>(null)
+
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState<string | null>(null)
+  const [items, setItems] = useState<UnreadMessageItem[]>([])
+  const [topicsById, setTopicsById] = useState<Record<number, string>>({})
+  const [senderAvatars, setSenderAvatars] = useState<Record<number, string>>({})
+  const [mediaUrls, setMediaUrls] = useState<Record<number, string>>({})
+  const [markingRead, setMarkingRead] = useState(false)
+  const [toastMessage, setToastMessage] = useState<string | null>(null)
+
+  const showUnsupportedPlayToast = useCallback(() => {
+    setToastMessage("You can't play it here yet, open message in chat for that")
+    if (toastTimerRef.current !== null) {
+      window.clearTimeout(toastTimerRef.current)
+    }
+    toastTimerRef.current = window.setTimeout(() => {
+      setToastMessage(null)
+    }, 4000)
+  }, [])
+
+  const loadUnreads = useCallback(async () => {
+    abortRef.current?.abort()
+    const controller = new AbortController()
+    abortRef.current = controller
+
+    setLoading(true)
+    setError(null)
+
+    try {
+      const client = await getClient()
+      const res = await fetchUnreadMessagesForDialog(client, dialog, metric, {
+        signal: controller.signal,
+      })
+      if (controller.signal.aborted) return
+
+      setItems(res.items)
+      setTopicsById(res.topicsById)
+      setLoading(false)
+
+      // Hydrate sender avatars & photo/video thumbnails asynchronously
+      const seenSenders = new Set<number>()
+      for (const item of res.items) {
+        if (controller.signal.aborted) break
+
+        if (item.senderId && item.senderPhotoLocation && !seenSenders.has(item.senderId)) {
+          seenSenders.add(item.senderId)
+          const senderId = item.senderId
+          void loadAvatarObjectUrl(
+            accountId,
+            `peer:${senderId}`,
+            client,
+            item.senderPhotoLocation,
+          ).then((url) => {
+            if (url && !controller.signal.aborted) {
+              setSenderAvatars((prev) => ({ ...prev, [senderId]: url }))
+            }
+          })
+        }
+
+        if (item.mediaLocation) {
+          const msgId = item.id
+          const loc = item.mediaLocation
+          void (async () => {
+            try {
+              const buf = await client.downloadAsBuffer(loc)
+              if (controller.signal.aborted) return
+              const copy = new Uint8Array(buf.byteLength)
+              copy.set(buf)
+              const url = URL.createObjectURL(new Blob([copy], { type: 'image/jpeg' }))
+              setMediaUrls((prev) => ({ ...prev, [msgId]: url }))
+            } catch {
+              // Keep graceful fallback placeholder if media thumbnail fails
+            }
+          })()
+        }
+      }
+    } catch (err) {
+      if (!isAbortError(err, controller.signal)) {
+        setError(friendlyTelegramError(err))
+        setLoading(false)
+      }
+    }
+  }, [accountId, dialog, getClient, metric])
+
+  useEffect(() => {
+    void loadUnreads()
+    return () => {
+      abortRef.current?.abort()
+      if (toastTimerRef.current !== null) {
+        window.clearTimeout(toastTimerRef.current)
+      }
+    }
+  }, [loadUnreads])
+
+  useEffect(() => {
+    return () => {
+      for (const url of Object.values(mediaUrls)) {
+        URL.revokeObjectURL(url)
+      }
+    }
+  }, [mediaUrls])
+
+  const handleMarkAsRead = async () => {
+    if (markingRead) return
+    setMarkingRead(true)
+    setError(null)
+    try {
+      const client = await getClient()
+      await markDialogUnreadsAsRead(client, dialog.id, metric)
+      onMarkedAsRead(dialog.id)
+      onClose()
+    } catch (err) {
+      setError(friendlyTelegramError(err))
+    } finally {
+      setMarkingRead(false)
+    }
+  }
+
+  const groupedSections = useMemo(() => {
+    if (dialog.kind !== 'forum') {
+      return [{ topicId: null as number | null, topicTitle: null as string | null, messages: items }]
+    }
+
+    const byTopic = new Map<number, UnreadMessageItem[]>()
+    for (const item of items) {
+      const key = item.topicId ?? 1
+      const list = byTopic.get(key)
+      if (list) list.push(item)
+      else byTopic.set(key, [item])
+    }
+
+    return Array.from(byTopic.entries()).map(([topicId, messages]) => ({
+      topicId,
+      topicTitle: topicsById[topicId] ?? (topicId === 1 ? 'General' : `Topic #${topicId}`),
+      messages,
+    }))
+  }, [dialog.kind, items, topicsById])
+
+  const modal = (
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="unread-inspect-title"
+      className="fixed inset-0 z-50 flex items-center justify-center overscroll-contain bg-black/75 p-3 backdrop-blur-sm sm:p-4"
+      onClick={(e) => {
+        if (e.target === e.currentTarget && !markingRead) {
+          onClose()
+        }
+      }}
+    >
+      <div className="relative flex max-h-[90dvh] w-full max-w-2xl min-w-0 flex-col overflow-hidden rounded-3xl border border-zinc-800 bg-zinc-900 shadow-2xl">
+        {/* Header */}
+        <div className="flex min-w-0 flex-wrap items-start justify-between gap-3 border-b border-zinc-800 px-4 py-4 sm:px-6">
+          <div className="flex min-w-0 flex-1 items-center gap-3">
+            <Avatar name={dialog.title} src={avatarUrl} size="md" />
+            <div className="min-w-0 flex-1">
+              <h2
+                id="unread-inspect-title"
+                className="truncate font-heading text-xl text-zinc-50 sm:text-2xl"
+              >
+                {dialog.title}
+              </h2>
+              <div className="mt-1 flex flex-wrap items-center gap-1.5 text-xs text-zinc-400">
+                <span className="rounded-full bg-zinc-800 px-2 py-0.5 font-medium text-zinc-200">
+                  {KIND_LABELS[dialog.kind]}
+                </span>
+                {dialog.isArchived && (
+                  <span className="inline-flex items-center gap-1 rounded-full border border-amber-500/30 bg-amber-500/15 px-2 py-0.5 font-medium text-amber-300">
+                    <Archive className="size-3" />
+                    Archived
+                  </span>
+                )}
+                <span className="rounded-full border border-blue-500/35 bg-blue-500/15 px-2 py-0.5 font-medium text-blue-300">
+                  {METRIC_LABELS[metric]}
+                </span>
+              </div>
+            </div>
+          </div>
+
+          <div className="flex shrink-0 items-center gap-2">
+            <button
+              type="button"
+              disabled={markingRead}
+              onClick={() => void handleMarkAsRead()}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-3 py-2 text-xs font-semibold text-white transition hover:bg-emerald-500 disabled:opacity-50"
+            >
+              {markingRead ? (
+                <DashRing className="size-3.5 text-white" />
+              ) : (
+                <CheckCheck className="size-3.5" />
+              )}
+              <span>Mark as read</span>
+            </button>
+
+            <button
+              type="button"
+              aria-label="Close"
+              disabled={markingRead}
+              onClick={onClose}
+              className="rounded-xl p-1.5 text-zinc-400 transition hover:bg-zinc-800 hover:text-zinc-100 disabled:opacity-40"
+            >
+              <X className="size-5" />
+            </button>
+          </div>
+        </div>
+
+        {/* Body */}
+        <div className="min-w-0 flex-1 space-y-4 overflow-y-auto px-4 py-4 sm:px-6 sm:py-5">
+          {loading ? (
+            <div className="flex flex-col items-center justify-center gap-3 py-12 text-center">
+              <DashRing className="size-10 text-blue-400" />
+              <p className="text-sm text-zinc-300">Loading {METRIC_LABELS[metric].toLowerCase()}...</p>
+            </div>
+          ) : error ? (
+            <div className="space-y-3 rounded-2xl border border-red-500/35 bg-red-500/10 p-4 text-sm text-red-200">
+              <p>{error}</p>
+              <button
+                type="button"
+                onClick={() => void loadUnreads()}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-zinc-700 bg-zinc-950 px-3 py-1.5 text-xs font-semibold text-zinc-100 hover:bg-zinc-800"
+              >
+                <RefreshCw className="size-3.5" />
+                <span>Try again</span>
+              </button>
+            </div>
+          ) : items.length === 0 ? (
+            <div className="rounded-2xl border border-zinc-800 bg-zinc-950 p-6 text-center">
+              <p className="font-heading text-lg text-zinc-100">Nothing unread left here</p>
+              <p className="mt-1 text-xs text-zinc-400">
+                Telegram returned zero {METRIC_LABELS[metric].toLowerCase()} for this chat.
+              </p>
+            </div>
+          ) : (
+            <div className="space-y-5">
+              {groupedSections.map((section) => (
+                <div key={section.topicId ?? 'all'} className="space-y-3">
+                  {section.topicTitle && (
+                    <div className="inline-flex items-center gap-1.5 rounded-full border border-zinc-700 bg-zinc-950 px-3 py-1 text-xs font-semibold text-zinc-200">
+                      <Hash className="size-3.5 text-blue-400" />
+                      <span>{section.topicTitle}</span>
+                      <span className="text-zinc-500">({section.messages.length})</span>
+                    </div>
+                  )}
+
+                  <div className="space-y-3">
+                    {section.messages.map((item) => {
+                      const msgUrl = buildTelegramMessageLink(dialog, item.id)
+                      const mediaUrl = mediaUrls[item.id]
+                      const senderAvatar = item.senderId ? senderAvatars[item.senderId] : undefined
+
+                      return (
+                        <article
+                          key={item.id}
+                          className="space-y-3 rounded-2xl border border-zinc-800 bg-zinc-950 p-4"
+                        >
+                          {/* Sender row */}
+                          <div className="flex items-start justify-between gap-3">
+                            <div className="flex min-w-0 items-center gap-2.5">
+                              <Avatar name={item.senderName} src={senderAvatar} size="sm" />
+                              <div className="min-w-0">
+                                <div className="flex flex-wrap items-center gap-1.5">
+                                  <span className="truncate text-sm font-semibold text-zinc-100">
+                                    {item.senderName}
+                                  </span>
+                                  {item.senderUsername && (
+                                    <span className="truncate text-xs text-zinc-400">
+                                      @{item.senderUsername}
+                                    </span>
+                                  )}
+                                </div>
+                                <p className="text-[11px] text-zinc-500">
+                                  {formatMessageTime(item.date)} · #{item.id}
+                                </p>
+                              </div>
+                            </div>
+
+                            <a
+                              href={msgUrl}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="inline-flex shrink-0 items-center gap-1 rounded-xl border border-zinc-700 bg-zinc-900 px-2.5 py-1.5 text-xs font-semibold text-zinc-200 transition hover:border-blue-500 hover:bg-blue-600 hover:text-white"
+                            >
+                              <span>Open in chat</span>
+                              <ExternalLink className="size-3" />
+                            </a>
+                          </div>
+
+                          {/* Media preview */}
+                          {item.mediaKind === 'photo' && (
+                            <div className="overflow-hidden rounded-xl border border-zinc-800 bg-zinc-900">
+                              {mediaUrl ? (
+                                <img
+                                  src={mediaUrl}
+                                  alt={item.text || 'Message photo'}
+                                  className="max-h-72 w-full object-contain"
+                                />
+                              ) : (
+                                <div className="flex h-36 items-center justify-center text-xs text-zinc-500">
+                                  Loading photo...
+                                </div>
+                              )}
+                            </div>
+                          )}
+
+                          {item.mediaKind === 'video' && (
+                            <button
+                              type="button"
+                              onClick={showUnsupportedPlayToast}
+                              className="group relative flex w-full items-center justify-center overflow-hidden rounded-xl border border-zinc-800 bg-zinc-900 text-left"
+                            >
+                              {mediaUrl ? (
+                                <img
+                                  src={mediaUrl}
+                                  alt={item.mediaLabel || 'Video thumbnail'}
+                                  className="max-h-64 w-full object-cover opacity-80 transition group-hover:opacity-95"
+                                />
+                              ) : (
+                                <div className="flex h-40 w-full items-center justify-center bg-zinc-900 text-xs text-zinc-500">
+                                  {item.mediaLabel || 'Video'}
+                                </div>
+                              )}
+                              <span className="absolute flex size-12 items-center justify-center rounded-full bg-black/75 text-white ring-1 ring-white/25 transition group-hover:scale-105 group-hover:bg-blue-600">
+                                <Play className="ml-0.5 size-5 fill-current" />
+                              </span>
+                            </button>
+                          )}
+
+                          {(item.mediaKind === 'audio' ||
+                            item.mediaKind === 'voice' ||
+                            item.mediaKind === 'document' ||
+                            item.mediaKind === 'sticker' ||
+                            item.mediaKind === 'other') && (
+                            <button
+                              type="button"
+                              onClick={showUnsupportedPlayToast}
+                              className="flex w-full items-center gap-3 rounded-xl border border-zinc-800 bg-zinc-900 px-3.5 py-2.5 text-left transition hover:border-zinc-700 hover:bg-zinc-800/70"
+                            >
+                              {mediaUrl ? (
+                                <img
+                                  src={mediaUrl}
+                                  alt={item.mediaLabel || 'Media thumbnail'}
+                                  className="size-10 shrink-0 rounded-lg object-cover"
+                                />
+                              ) : (
+                                <span className="flex size-10 shrink-0 items-center justify-center rounded-lg bg-zinc-800 text-blue-400">
+                                  {item.mediaKind === 'audio' ? (
+                                    <Headphones className="size-4" />
+                                  ) : item.mediaKind === 'voice' ? (
+                                    <Mic className="size-4" />
+                                  ) : item.mediaKind === 'sticker' ? (
+                                    <Sticker className="size-4" />
+                                  ) : (
+                                    <FileText className="size-4" />
+                                  )}
+                                </span>
+                              )}
+                              <div className="min-w-0 flex-1">
+                                <p className="truncate text-xs font-semibold text-zinc-100">
+                                  {item.mediaLabel || 'Attachment'}
+                                </p>
+                                <p className="text-[11px] text-zinc-400">
+                                  Tap to preview or open in chat
+                                </p>
+                              </div>
+                            </button>
+                          )}
+
+                          {item.mediaKind === 'poll' && (
+                            <div className="flex items-start gap-2.5 rounded-xl border border-zinc-800 bg-zinc-900 px-3.5 py-2.5">
+                              <BarChart3 className="mt-0.5 size-4 shrink-0 text-blue-400" />
+                              <div className="min-w-0">
+                                <p className="text-[11px] font-semibold uppercase tracking-wide text-zinc-400">
+                                  Poll
+                                </p>
+                                <p className="text-sm font-medium text-zinc-100">
+                                  {item.pollQuestion || 'Poll message'}
+                                </p>
+                              </div>
+                            </div>
+                          )}
+
+                          {/* Text / Caption */}
+                          {item.text && (
+                            <p className="whitespace-pre-wrap break-words text-sm leading-relaxed text-zinc-200">
+                              {item.text}
+                            </p>
+                          )}
+                        </article>
+                      )
+                    })}
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      </div>
+
+      {/* Bottom-right playback notice */}
+      {toastMessage && (
+        <div
+          role="status"
+          className="fixed bottom-4 right-4 z-[60] flex max-w-sm items-center gap-3 rounded-2xl border border-zinc-700 bg-zinc-900 px-4 py-3 text-xs font-medium text-zinc-100 shadow-2xl"
+        >
+          <span className="flex-1">{toastMessage}</span>
+          <button
+            type="button"
+            aria-label="Dismiss notice"
+            onClick={() => setToastMessage(null)}
+            className="rounded-lg p-1 text-zinc-400 hover:bg-zinc-800 hover:text-zinc-100"
+          >
+            <X className="size-3.5" />
+          </button>
+        </div>
+      )}
+    </div>
+  )
+
+  return typeof document !== 'undefined' ? createPortal(modal, document.body) : modal
+}

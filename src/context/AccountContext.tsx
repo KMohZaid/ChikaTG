@@ -19,6 +19,7 @@ import {
   disposeClient,
   getOrConnectClient,
   loadAvatarObjectUrl,
+  readCachedAvatarUrl,
   registerLiveClient,
   signOutAndRemoveClient,
 } from '../telegram/client-manager'
@@ -150,6 +151,31 @@ export function AccountProvider({ children }: { children: ReactNode }) {
     },
     [handleUnauthorized],
   )
+
+  useEffect(() => {
+    if (accounts.length === 0) return
+    let cancelled = false
+    void (async () => {
+      const entries = await Promise.all(
+        accounts.map(async (acc) => [acc.id, await readCachedAvatarUrl(acc.id, 'self')] as const),
+      )
+      if (cancelled) return
+      setAvatarUrls((prev) => {
+        let changed = false
+        const next = { ...prev }
+        for (const [id, url] of entries) {
+          if (url && !next[id]) {
+            next[id] = url
+            changed = true
+          }
+        }
+        return changed ? next : prev
+      })
+    })()
+    return () => {
+      cancelled = true
+    }
+  }, [accounts])
 
   useEffect(() => {
     if (activeAccount) {
