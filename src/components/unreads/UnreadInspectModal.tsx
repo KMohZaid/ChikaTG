@@ -468,6 +468,51 @@ export function UnreadInspectModal({
                               {item.text}
                             </p>
                           )}
+
+                          {/* Unread reactions list */}
+                          {metric === 'reactions' &&
+                            (item.unreadReactions.length > 0 ? (
+                              <div className="space-y-1.5 rounded-xl border border-zinc-800 bg-zinc-900/90 p-3">
+                                <p className="text-[11px] font-semibold uppercase tracking-wide text-zinc-400">
+                                  Unread reaction{item.unreadReactions.length === 1 ? '' : 's'}
+                                </p>
+                                <div className="flex flex-wrap gap-2">
+                                  {item.unreadReactions.map((reaction, idx) => (
+                                    <div
+                                      key={`${reaction.reactorId}:${reaction.emoji}:${idx}`}
+                                      className="inline-flex items-center gap-1.5 rounded-full border border-zinc-700 bg-zinc-950 px-2.5 py-1 text-xs text-zinc-200"
+                                    >
+                                      <span className="text-sm leading-none">
+                                        {reaction.emoji}
+                                      </span>
+                                      <span className="font-medium text-zinc-100">
+                                        {reaction.reactorName}
+                                      </span>
+                                      {reaction.reactorUsername && (
+                                        <span className="text-zinc-400">
+                                          @{reaction.reactorUsername}
+                                        </span>
+                                      )}
+                                      {reaction.isCustomEmoji && (
+                                        <span className="text-[10px] text-zinc-500">(custom)</span>
+                                      )}
+                                    </div>
+                                  ))}
+                                </div>
+                              </div>
+                            ) : item.reactionSummary.length > 0 ? (
+                              <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+                                {item.reactionSummary.map((rc, idx) => (
+                                  <span
+                                    key={`${rc.emoji}:${idx}`}
+                                    className="inline-flex items-center gap-1 rounded-full border border-zinc-700 bg-zinc-900 px-2.5 py-0.5 text-xs text-zinc-200"
+                                  >
+                                    <span>{rc.emoji}</span>
+                                    <span className="font-semibold tabular-nums">{rc.count}</span>
+                                  </span>
+                                ))}
+                              </div>
+                            ) : null)}
                         </article>
                       )
                     })}

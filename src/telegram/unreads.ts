@@ -21,6 +21,15 @@ export type UnreadMediaKind =
   | 'poll'
   | 'other'
 
+export interface UnreadReactionEntry {
+  emoji: string
+  isCustomEmoji: boolean
+  reactorId: number
+  reactorName: string
+  reactorUsername: string | null
+  date: Date
+}
+
 export interface UnreadMessageItem {
   id: number
   date: Date
@@ -34,6 +43,8 @@ export interface UnreadMessageItem {
   mediaLabel: string | null
   mediaLocation: FileDownloadLocation | null
   pollQuestion: string | null
+  unreadReactions: UnreadReactionEntry[]
+  reactionSummary: Array<{ emoji: string; count: number }>
 }
 
 export interface UnreadFetchResult {
@@ -126,7 +137,52 @@ function mapMessageToUnreadItem(msg: Message, isForum: boolean): UnreadMessageIt
     mediaLabel,
     mediaLocation,
     pollQuestion,
+    unreadReactions: extractUnreadReactions(msg),
+    reactionSummary: extractReactionSummary(msg),
   }
+}
+
+function formatTlReaction(reaction: tl.TypeReaction): { emoji: string; isCustomEmoji: boolean } {
+  if (reaction._ === 'reactionEmoji') {
+    return { emoji: reaction.emoticon, isCustomEmoji: false }
+  }
+  if (reaction._ === 'reactionPaid') {
+    return { emoji: '⭐', isCustomEmoji: false }
+  }
+  if (reaction._ === 'reactionCustomEmoji') {
+    return { emoji: '✨', isCustomEmoji: true }
+  }
+  return { emoji: '👍', isCustomEmoji: false }
+}
+
+function extractUnreadReactions(msg: Message): UnreadReactionEntry[] {
+  const recent = msg.reactions?.recentReactions ?? []
+  return recent
+    .filter((r) => r.unread)
+    .map((r) => {
+      const { emoji, isCustomEmoji } = formatTlReaction(r.raw.reaction)
+      const peer = r.peer
+      const reactorName =
+        peer.type === 'user'
+          ? peer.displayName || peer.username || 'Telegram User'
+          : peer.title || peer.username || 'Chat'
+      return {
+        emoji,
+        isCustomEmoji,
+        reactorId: r.peerId,
+        reactorName,
+        reactorUsername: peer.username ?? null,
+        date: new Date(r.raw.date * 1000),
+      }
+    })
+}
+
+function extractReactionSummary(msg: Message): Array<{ emoji: string; count: number }> {
+  const results = msg.reactions?.reactions ?? []
+  return results.map((rc) => ({
+    emoji: formatTlReaction(rc.raw.reaction).emoji,
+    count: rc.count,
+  }))
 }
 
 export async function fetchUnreadMessagesForDialog(

@@ -81,6 +81,87 @@ describe('unreads', () => {
     expect(res.topicsById[10]).toBe('Bug Reports')
   })
 
+  it('extracts unread reactions with emoji and reactor info', async () => {
+    const rawMsg: tl.RawMessage = {
+      _: 'message',
+      id: 88,
+      peerId: { _: 'peerChannel', channelId: 12345 },
+      fromId: { _: 'peerUser', userId: 1 },
+      date: 1700000000,
+      message: 'My message',
+      reactions: {
+        _: 'messageReactions',
+        canSeeList: true,
+        results: [
+          {
+            _: 'reactionCount',
+            reaction: { _: 'reactionEmoji', emoticon: '🔥' },
+            count: 2,
+          },
+        ],
+        recentReactions: [
+          {
+            _: 'messagePeerReaction',
+            unread: true,
+            date: 1700000100,
+            peerId: { _: 'peerUser', userId: 99 },
+            reaction: { _: 'reactionEmoji', emoticon: '🔥' },
+          },
+          {
+            _: 'messagePeerReaction',
+            unread: false,
+            date: 1700000050,
+            peerId: { _: 'peerUser', userId: 100 },
+            reaction: { _: 'reactionEmoji', emoticon: '👍' },
+          },
+        ],
+      },
+    }
+
+    const rawUser99: tl.RawUser = {
+      _: 'user',
+      id: 99,
+      firstName: 'Chika',
+      username: 'chika_f',
+      accessHash: Long.fromNumber(99),
+    }
+
+    const rawUser1: tl.RawUser = {
+      _: 'user',
+      id: 1,
+      firstName: 'Me',
+      accessHash: Long.fromNumber(1),
+    }
+
+    const fakeClient = {
+      resolvePeer: vi.fn(async () => ({
+        _: 'inputPeerChannel',
+        channelId: 12345,
+        accessHash: Long.fromNumber(12345),
+      })),
+      call: vi.fn(async () => ({
+        _: 'messages.messages',
+        messages: [rawMsg],
+        chats: [],
+        users: [rawUser1, rawUser99],
+      })),
+    } as unknown as TelegramClient
+
+    const res = await fetchUnreadMessagesForDialog(
+      fakeClient,
+      { id: -10012345, kind: 'supergroup' },
+      'reactions',
+    )
+
+    expect(res.items[0].unreadReactions).toHaveLength(1)
+    expect(res.items[0].unreadReactions[0]).toMatchObject({
+      emoji: '🔥',
+      reactorId: 99,
+      reactorName: 'Chika',
+      reactorUsername: 'chika_f',
+    })
+  })
+
   it('marks mentions, reactions, poll votes, and history as read', async () => {
     const resolvePeer = vi.fn(async () => ({ _: 'inputPeerChat', chatId: 1 }))
     const call = vi.fn(async () => ({ _: 'messages.affectedHistory', pts: 1, ptsCount: 1, offset: 0 }))
