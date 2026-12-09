@@ -6,6 +6,7 @@ import { Avatar } from '../ui/Avatar'
 interface GroupCardProps {
   group: EligibleGroup
   avatarUrl?: string | null
+  sentCount?: number | null
   onSelect: (group: EligibleGroup) => void
 }
 
@@ -15,7 +16,7 @@ const KIND_LABELS: Record<GroupKind, string> = {
   forum: 'Forum',
 }
 
-export function GroupCard({ group, avatarUrl, onSelect }: GroupCardProps) {
+export function GroupCard({ group, avatarUrl, sentCount, onSelect }: GroupCardProps) {
   return (
     <button
       type="button"
@@ -54,6 +55,12 @@ export function GroupCard({ group, avatarUrl, onSelect }: GroupCardProps) {
             <span className="inline-flex shrink-0 items-center gap-1 text-zinc-400">
               <Users className="size-3" />
               {formatCount(group.membersCount)}
+            </span>
+          )}
+
+          {typeof sentCount === 'number' && (
+            <span className="inline-flex shrink-0 items-center rounded-full border border-blue-500/35 bg-blue-500/15 px-2 py-0.5 font-semibold tabular-nums text-blue-300">
+              {formatCount(sentCount)} sent
             </span>
           )}
 

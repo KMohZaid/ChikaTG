@@ -4,8 +4,12 @@ import {
   buildTelegramMessageLink,
   fetchPollVotesForMessage,
   fetchUnreadMessagesForDialog,
+  getCachedUnreadFetch,
+  invalidateCachedUnreadFetch,
   markDialogUnreadsAsRead,
   markSingleMessageContentsAsRead,
+  setCachedUnreadFetch,
+  UNREAD_FETCH_CACHE_TTL_MS,
 } from './unreads'
 
 describe('unreads', () => {
@@ -262,5 +266,23 @@ describe('unreads', () => {
       voterUsername: 'chika_f',
       optionDataHexes: ['30'],
     })
+  })
+
+  it('caches unread fetch results for 30 minutes and supports invalidation', () => {
+    const sample = { items: [], topicsById: {}, totalCount: 0 }
+    const t0 = 1_700_000_000_000
+
+    setCachedUnreadFetch('acc-1', -1001, 'mentions', sample, t0)
+    expect(
+      getCachedUnreadFetch('acc-1', -1001, 'mentions', t0 + UNREAD_FETCH_CACHE_TTL_MS - 1000)?.result,
+    ).toEqual(sample)
+
+    expect(
+      getCachedUnreadFetch('acc-1', -1001, 'mentions', t0 + UNREAD_FETCH_CACHE_TTL_MS + 1),
+    ).toBeNull()
+
+    setCachedUnreadFetch('acc-1', -1001, 'mentions', sample, t0)
+    invalidateCachedUnreadFetch('acc-1', -1001, 'mentions')
+    expect(getCachedUnreadFetch('acc-1', -1001, 'mentions', t0 + 1000)).toBeNull()
   })
 })

@@ -42,6 +42,7 @@ import {
   fetchDialogsCount,
   fetchGroupAvatarUrl,
   matchesGroupSearch,
+  refreshDialogsUnreadCounts,
   type DialogScanStats,
 } from '../telegram/groups'
 import type { CachedDialog, DialogKind } from '../telegram/types'
@@ -99,6 +100,11 @@ export function UnreadsAcrossGroupsPage() {
 
   const [loadingList, setLoadingList] = useState(false)
   const [listStats, setListStats] = useState<DialogScanStats | null>(null)
+  const [refreshingSubset, setRefreshingSubset] = useState<{
+    processed: number
+    total: number
+    label: string
+  } | null>(null)
   const [listError, setListError] = useState<string | null>(null)
 
   const [metric, setMetric] = useState<UnreadMetric>('mentions')
@@ -118,6 +124,7 @@ export function UnreadsAcrossGroupsPage() {
   const cancelOngoingNetwork = useCallback(() => {
     listAbortRef.current?.abort()
     setFloodWaitSeconds(0)
+    setRefreshingSubset(null)
   }, [])
 
   useEffect(() => {
@@ -237,6 +244,80 @@ export function UnreadsAcrossGroupsPage() {
       }
     }
   }, [activeAccount, getActiveClient])
+
+  const handleRefreshSpecificDialogs = useCallback(
+    async (targetDialogs: CachedDialog[], label: string) => {
+      if (!activeAccount || targetDialogs.length === 0) return
+
+      listAbortRef.current?.abort()
+      const controller = new AbortController()
+      listAbortRef.current = controller
+
+      setListError(null)
+      setRefreshingSubset({ processed: 0, total: targetDialogs.length, label })
+
+      try {
+        const client = await getActiveClient()
+        const refreshed = await refreshDialogsUnreadCounts(
+          client,
+          targetDialogs.map((d) => d.id),
+          {
+            signal: controller.signal,
+            onFloodWait: (seconds) => {
+              if (!controller.signal.aborted) {
+                setFloodWaitSeconds(seconds)
+              }
+            },
+            onProgress: (batch, processed, total) => {
+              if (controller.signal.aborted) return
+              setRefreshingSubset({ processed, total, label })
+              setAllDialogs((prev) => {
+                const byId = new Map(prev.map((d) => [d.id, d]))
+                for (const item of batch) {
+                  const existing = byId.get(item.id)
+                  byId.set(item.id, {
+                    ...item,
+                    isArchived: existing ? existing.isArchived || item.isArchived : item.isArchived,
+                  })
+                }
+                const merged = Array.from(byId.values())
+                const savedAt = saveCachedDialogs(activeAccount.id, merged)
+                setCacheUpdatedAt(savedAt)
+                return merged
+              })
+            },
+          },
+        )
+
+        if (!controller.signal.aborted) {
+          setSuccessToast(
+            `Refreshed unread counts for ${formatCount(refreshed.length)} chat${refreshed.length === 1 ? '' : 's'}.`,
+          )
+          if (successToastTimerRef.current !== null) {
+            window.clearTimeout(successToastTimerRef.current)
+          }
+          successToastTimerRef.current = window.setTimeout(() => {
+            setSuccessToast(null)
+          }, 4000)
+        }
+      } catch (err) {
+        if (!isAbortError(err, controller.signal)) {
+          setListError(friendlyTelegramError(err))
+        }
+      } finally {
+        if (!controller.signal.aborted) {
+          setRefreshingSubset(null)
+          setFloodWaitSeconds(0)
+        }
+      }
+    },
+    [activeAccount, getActiveClient],
+  )
+
+  const cachedGroupDialogs = useMemo(
+    () => allDialogs.filter((d) => GROUP_KINDS.has(d.kind) && !d.isBanned && !d.isDeactivated),
+    [allDialogs],
+  )
 
   const scopedDialogs = useMemo(() => {
     if (scopeFilter === 'all') return allDialogs
@@ -488,7 +569,7 @@ export function UnreadsAcrossGroupsPage() {
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
-            {loadingList && (
+            {(loadingList || refreshingSubset) && (
               <button
                 type="button"
                 onClick={() => listAbortRef.current?.abort()}
@@ -499,9 +580,30 @@ export function UnreadsAcrossGroupsPage() {
               </button>
             )}
 
+            {cachedGroupDialogs.length > 0 && (
+              <button
+                type="button"
+                disabled={loadingList || Boolean(refreshingSubset)}
+                onClick={() =>
+                  void handleRefreshSpecificDialogs(
+                    cachedGroupDialogs,
+                    `Refreshing unread counts for ${formatCount(cachedGroupDialogs.length)} cached groups...`,
+                  )
+                }
+                className="inline-flex items-center gap-2 rounded-xl border border-zinc-700 bg-zinc-950 px-3.5 py-2 text-xs font-semibold text-zinc-200 transition hover:bg-zinc-800 disabled:opacity-50 sm:text-sm"
+              >
+                {refreshingSubset ? (
+                  <DashRing className="size-4 text-blue-400" />
+                ) : (
+                  <RefreshCw className="size-4 text-blue-400" />
+                )}
+                <span>Refresh unread counts for only cached groups</span>
+              </button>
+            )}
+
             <button
               type="button"
-              disabled={loadingList}
+              disabled={loadingList || Boolean(refreshingSubset)}
               onClick={() => void handleLoadAndCacheDialogs()}
               className="inline-flex items-center gap-2 rounded-xl border border-zinc-700 bg-zinc-950 px-4 py-2 text-xs font-semibold text-zinc-100 transition hover:bg-zinc-800 disabled:opacity-50 sm:text-sm"
             >
@@ -518,6 +620,16 @@ export function UnreadsAcrossGroupsPage() {
             </button>
           </div>
         </div>
+
+        {refreshingSubset && (
+          <div className="rounded-xl border border-zinc-800/80 bg-zinc-950/70 p-3">
+            <ProgressBar
+              value={refreshingSubset.processed}
+              max={Math.max(refreshingSubset.total, 1)}
+              label={refreshingSubset.label}
+            />
+          </div>
+        )}
 
         {listStats && (loadingList || listStats.scannedTotal > 0) && (
           <div className="space-y-2.5 rounded-xl border border-zinc-800/80 bg-zinc-950/70 p-3">
@@ -655,10 +767,35 @@ export function UnreadsAcrossGroupsPage() {
         </div>
       ) : (
         <div className="space-y-3">
-          <p className="text-xs font-medium text-zinc-400">
-            Showing {formatCount(displayedDialogs.length)} chat
-            {displayedDialogs.length === 1 ? '' : 's'}
-          </p>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <p className="text-xs font-medium text-zinc-400">
+              Showing {formatCount(displayedDialogs.length)} chat
+              {displayedDialogs.length === 1 ? '' : 's'}
+            </p>
+
+            <button
+              type="button"
+              disabled={loadingList || Boolean(refreshingSubset)}
+              onClick={() =>
+                void handleRefreshSpecificDialogs(
+                  displayedDialogs,
+                  `Refreshing unread for ${formatCount(displayedDialogs.length)} visible chat${displayedDialogs.length === 1 ? '' : 's'}...`,
+                )
+              }
+              className="inline-flex items-center gap-1.5 rounded-xl border border-zinc-700 bg-zinc-900 px-3 py-1.5 text-xs font-semibold text-zinc-200 transition hover:border-blue-500 hover:text-white disabled:opacity-50"
+            >
+              <RefreshCw
+                className={cn(
+                  'size-3.5 text-blue-400',
+                  refreshingSubset && 'animate-spin',
+                )}
+              />
+              <span>
+                Refresh unread for only those {formatCount(displayedDialogs.length)} chat
+                {displayedDialogs.length === 1 ? '' : 's'}
+              </span>
+            </button>
+          </div>
 
           <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
             {displayedDialogs.map((dialog) => {

@@ -1,5 +1,8 @@
 import type { Chat } from '@mtcute/web'
 import {
+  ArrowDownWideNarrow,
+  ArrowUpNarrowWide,
+  BarChart3,
   Compass,
   FolderSync,
   Link2,
@@ -18,18 +21,21 @@ import { FloodWaitToast } from '../components/ui/FloodWaitToast'
 import { ProgressBar } from '../components/ui/ProgressBar'
 import { useAccounts } from '../context/AccountContext'
 import { cn, friendlyTelegramError } from '../lib/utils'
-import { isAbortError } from '../telegram/flood-wait'
+import { isAbortError, sleepWithSignal } from '../telegram/flood-wait'
 import { getCachedAvatarUrls } from '../telegram/client-manager'
 import {
   loadCachedGroups,
+  loadCachedSentCounts,
   saveCachedDialogs,
   saveCachedGroups,
+  saveCachedSentCounts,
   upsertCachedGroups,
 } from '../telegram/group-cache'
 import {
   fetchAllGroupsResumable,
   fetchDialogsCount,
   fetchGroupAvatarUrl,
+  fetchOwnMessageCount,
   lookupGroupByInput,
   matchesGroupSearch,
   searchGroupsOnTelegram,
@@ -38,6 +44,7 @@ import {
 import type { EligibleGroup, GroupKind } from '../telegram/types'
 
 type TypeFilter = 'all' | 'active' | GroupKind
+type SentSort = 'default' | 'desc' | 'asc'
 
 function formatCachedTime(timestamp: number): string {
   try {
@@ -59,6 +66,7 @@ export function DeleteAllInGroupPage() {
   const listAbortRef = useRef<AbortController | null>(null)
   const searchAbortRef = useRef<AbortController | null>(null)
   const lookupAbortRef = useRef<AbortController | null>(null)
+  const sentCountAbortRef = useRef<AbortController | null>(null)
 
   const [allGroups, setAllGroups] = useState<EligibleGroup[]>([])
   const [cacheUpdatedAt, setCacheUpdatedAt] = useState<number | null>(null)
@@ -79,6 +87,12 @@ export function DeleteAllInGroupPage() {
   const [searchSubmittedQuery, setSearchSubmittedQuery] = useState('')
 
   const [typeFilter, setTypeFilter] = useState<TypeFilter>('all')
+  const [sentSort, setSentSort] = useState<SentSort>('default')
+  const [sentCounts, setSentCounts] = useState<Record<number, number>>({})
+  const [fetchingSentCounts, setFetchingSentCounts] = useState<{
+    processed: number
+    total: number
+  } | null>(null)
   const [selectedGroup, setSelectedGroup] = useState<EligibleGroup | null>(null)
 
   const [floodWaitSeconds, setFloodWaitSeconds] = useState(0)
@@ -88,6 +102,8 @@ export function DeleteAllInGroupPage() {
     listAbortRef.current?.abort()
     searchAbortRef.current?.abort()
     lookupAbortRef.current?.abort()
+    sentCountAbortRef.current?.abort()
+    setFetchingSentCounts(null)
     setFloodWaitSeconds(0)
     setFloodWaitLabel(undefined)
   }, [])
@@ -108,10 +124,12 @@ export function DeleteAllInGroupPage() {
     if (!activeAccount) {
       allGroupsRef.current = []
       setAllGroups([])
+      setSentCounts({})
       setCacheUpdatedAt(null)
       return
     }
 
+    setSentCounts(loadCachedSentCounts(activeAccount.id))
     const cached = loadCachedGroups(activeAccount.id)
     if (cached) {
       allGroupsRef.current = cached.groups
@@ -359,21 +377,99 @@ export function DeleteAllInGroupPage() {
     }
   }
 
-  // Pure client-side filtering over ref/state cache — zero network calls when switching tabs!
+  // Pure client-side filtering & sorting over ref/state cache — zero network calls when switching tabs!
   const displayedGroups = useMemo(() => {
     const baseList =
       searchResults !== null
         ? searchResults
         : allGroups.filter((g) => matchesGroupSearch(g, searchQuery))
 
-    return baseList.filter((group) => {
+    const filtered = baseList.filter((group) => {
       if (typeFilter === 'active') return !group.isArchived
       if (typeFilter === 'group' || typeFilter === 'supergroup' || typeFilter === 'forum') {
         return group.kind === typeFilter
       }
       return true
     })
-  }, [allGroups, searchQuery, searchResults, typeFilter])
+
+    if (sentSort === 'default') return filtered
+
+    return [...filtered].sort((a, b) => {
+      const aCount = sentCounts[a.id]
+      const bCount = sentCounts[b.id]
+      if (aCount === undefined && bCount === undefined) return 0
+      if (aCount === undefined) return 1
+      if (bCount === undefined) return -1
+      return sentSort === 'desc' ? bCount - aCount : aCount - bCount
+    })
+  }, [allGroups, searchQuery, searchResults, sentCounts, sentSort, typeFilter])
+
+  const handleSentCountUpdated = useCallback(
+    (groupId: number, count: number) => {
+      if (!activeAccount) return
+      setSentCounts((prev) => {
+        const next = { ...prev, [groupId]: count }
+        saveCachedSentCounts(activeAccount.id, next)
+        return next
+      })
+    },
+    [activeAccount],
+  )
+
+  const handleFetchSentCounts = useCallback(async () => {
+    if (!activeAccount || displayedGroups.length === 0) return
+
+    sentCountAbortRef.current?.abort()
+    const controller = new AbortController()
+    sentCountAbortRef.current = controller
+
+    const targets = [...displayedGroups]
+    setListError(null)
+    setSentSort('desc')
+    setFetchingSentCounts({ processed: 0, total: targets.length })
+    setFloodWaitLabel('Fetching your sent message counts')
+
+    try {
+      const client = await getActiveClient()
+      for (let i = 0; i < targets.length; i++) {
+        if (controller.signal.aborted) break
+        const group = targets[i]
+        try {
+          const count = await fetchOwnMessageCount(client, group.id, {
+            signal: controller.signal,
+            onFloodWait: (seconds) => {
+              if (!controller.signal.aborted) {
+                setFloodWaitSeconds(seconds)
+              }
+            },
+          })
+          if (!controller.signal.aborted) {
+            setFloodWaitSeconds(0)
+            handleSentCountUpdated(group.id, count)
+          }
+        } catch (err) {
+          if (isAbortError(err, controller.signal)) throw err
+        }
+
+        if (!controller.signal.aborted) {
+          setFetchingSentCounts({ processed: i + 1, total: targets.length })
+          if (i + 1 < targets.length) {
+            await sleepWithSignal(250, controller.signal)
+          }
+        }
+      }
+    } catch (err) {
+      if (!isAbortError(err, controller.signal)) {
+        setListError(friendlyTelegramError(err))
+      }
+    } finally {
+      if (!controller.signal.aborted) {
+        setFetchingSentCounts(null)
+        setFloodWaitSeconds(0)
+        setFloodWaitLabel(undefined)
+      }
+    }
+  }, [activeAccount, displayedGroups, getActiveClient, handleSentCountUpdated])
 
   // Lazily hydrate avatars for visible groups (never counting messages here)
   useEffect(() => {
@@ -539,10 +635,14 @@ export function DeleteAllInGroupPage() {
             </div>
 
             <div className="flex flex-wrap items-center gap-2">
-              {loadingList && (
+              {(loadingList || fetchingSentCounts) && (
                 <button
                   type="button"
-                  onClick={() => listAbortRef.current?.abort()}
+                  onClick={() => {
+                    listAbortRef.current?.abort()
+                    sentCountAbortRef.current?.abort()
+                    setFetchingSentCounts(null)
+                  }}
                   className="inline-flex items-center gap-1.5 rounded-xl border border-zinc-700 bg-zinc-950 px-3.5 py-2 text-xs font-semibold text-zinc-200 transition hover:bg-zinc-800"
                 >
                   <Square className="size-3.5 text-red-400" />
@@ -550,9 +650,25 @@ export function DeleteAllInGroupPage() {
                 </button>
               )}
 
+              {displayedGroups.length > 0 && (
+                <button
+                  type="button"
+                  disabled={loadingList || Boolean(fetchingSentCounts)}
+                  onClick={() => void handleFetchSentCounts()}
+                  className="inline-flex items-center gap-2 rounded-xl border border-zinc-700 bg-zinc-950 px-3.5 py-2 text-xs font-semibold text-zinc-200 transition hover:bg-zinc-800 disabled:opacity-50 sm:text-sm"
+                >
+                  {fetchingSentCounts ? (
+                    <DashRing className="size-4 text-blue-400" />
+                  ) : (
+                    <BarChart3 className="size-4 text-blue-400" />
+                  )}
+                  <span>Fetch/Refetch sent message count</span>
+                </button>
+              )}
+
               <button
                 type="button"
-                disabled={loadingList}
+                disabled={loadingList || Boolean(fetchingSentCounts)}
                 onClick={() => void handleLoadAndCacheGroups()}
                 className="inline-flex items-center gap-2 rounded-xl border border-zinc-700 bg-zinc-950 px-4 py-2 text-xs font-semibold text-zinc-100 transition hover:bg-zinc-800 disabled:opacity-50 sm:text-sm"
               >
@@ -569,6 +685,16 @@ export function DeleteAllInGroupPage() {
               </button>
             </div>
           </div>
+
+          {fetchingSentCounts && (
+            <div className="rounded-xl border border-zinc-800/80 bg-zinc-950/70 p-3">
+              <ProgressBar
+                value={fetchingSentCounts.processed}
+                max={Math.max(fetchingSentCounts.total, 1)}
+                label="Fetching your sent message counts..."
+              />
+            </div>
+          )}
 
           {listStats && (loadingList || listStats.scannedTotal > 0) && (
             <div className="space-y-2.5 rounded-xl border border-zinc-800/80 bg-zinc-950/70 p-3">
@@ -664,30 +790,60 @@ export function DeleteAllInGroupPage() {
             </div>
           </form>
 
-          <div className="flex flex-wrap items-center gap-2">
-            {(
-              [
-                { id: 'all', label: 'All (incl. archived)' },
-                { id: 'active', label: 'All except archived' },
-                { id: 'supergroup', label: 'Supergroups' },
-                { id: 'forum', label: 'Forums' },
-                { id: 'group', label: 'Basic' },
-              ] as const
-            ).map((item) => (
-              <button
-                key={item.id}
-                type="button"
-                onClick={() => setTypeFilter(item.id)}
-                className={cn(
-                  'rounded-xl px-3 py-1.5 text-xs font-semibold transition',
-                  typeFilter === item.id
-                    ? 'bg-blue-600 text-white'
-                    : 'border border-zinc-700 bg-zinc-950 text-zinc-300 hover:bg-zinc-800',
-                )}
-              >
-                {item.label}
-              </button>
-            ))}
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center gap-2">
+              {(
+                [
+                  { id: 'all', label: 'All (incl. archived)' },
+                  { id: 'active', label: 'All except archived' },
+                  { id: 'supergroup', label: 'Supergroups' },
+                  { id: 'forum', label: 'Forums' },
+                  { id: 'group', label: 'Basic' },
+                ] as const
+              ).map((item) => (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => setTypeFilter(item.id)}
+                  className={cn(
+                    'rounded-xl px-3 py-1.5 text-xs font-semibold transition',
+                    typeFilter === item.id
+                      ? 'bg-blue-600 text-white'
+                      : 'border border-zinc-700 bg-zinc-950 text-zinc-300 hover:bg-zinc-800',
+                  )}
+                >
+                  {item.label}
+                </button>
+              ))}
+            </div>
+
+            <button
+              type="button"
+              onClick={() =>
+                setSentSort((prev) =>
+                  prev === 'desc' ? 'asc' : prev === 'asc' ? 'default' : 'desc',
+                )
+              }
+              className={cn(
+                'inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-semibold transition',
+                sentSort !== 'default'
+                  ? 'border-blue-500/60 bg-blue-500/15 text-blue-300'
+                  : 'border-zinc-700 bg-zinc-950 text-zinc-300 hover:bg-zinc-800',
+              )}
+            >
+              {sentSort === 'asc' ? (
+                <ArrowUpNarrowWide className="size-3.5 text-blue-400" />
+              ) : (
+                <ArrowDownWideNarrow className="size-3.5 text-blue-400" />
+              )}
+              <span>
+                {sentSort === 'desc'
+                  ? 'Sent: High to Low'
+                  : sentSort === 'asc'
+                    ? 'Sent: Low to High'
+                    : 'Sort by sent count'}
+              </span>
+            </button>
           </div>
         </div>
 
@@ -753,6 +909,7 @@ export function DeleteAllInGroupPage() {
                   key={group.id}
                   group={group}
                   avatarUrl={groupAvatars[group.id]}
+                  sentCount={sentCounts[group.id]}
                   onSelect={(g) => setSelectedGroup(g)}
                 />
               ))}
@@ -766,6 +923,7 @@ export function DeleteAllInGroupPage() {
           group={selectedGroup}
           avatarUrl={groupAvatars[selectedGroup.id]}
           getClient={getActiveClient}
+          onSentCountUpdated={handleSentCountUpdated}
           onClose={() => setSelectedGroup(null)}
         />
       )}

@@ -2,6 +2,7 @@ import type { CachedDialog, DialogKind, EligibleGroup, GroupKind } from './types
 
 const CACHE_KEY_PREFIX = 'chikatg:groups:'
 const DIALOG_CACHE_KEY_PREFIX = 'chikatg:dialogs:'
+const SENT_COUNTS_KEY_PREFIX = 'chikatg:sentCounts:'
 const TG_BACKUP_KEY_PREFIX = 'chikatg:groups:tg:'
 const TG_DIALOG_BACKUP_KEY_PREFIX = 'chikatg:dialogs:tg:'
 const VALID_KINDS = new Set<GroupKind>(['group', 'supergroup', 'forum'])
@@ -30,6 +31,10 @@ function getCacheKey(accountId: string): string {
 
 function getDialogCacheKey(accountId: string): string {
   return `${DIALOG_CACHE_KEY_PREFIX}${accountId}`
+}
+
+function getSentCountsKey(accountId: string): string {
+  return `${SENT_COUNTS_KEY_PREFIX}${accountId}`
 }
 
 function getTelegramBackupKey(telegramId: number): string {
@@ -234,6 +239,40 @@ export function clearCachedDialogUnread(
   return updateCachedDialogUnreadCount(accountId, dialogId, metric, 0, storage)
 }
 
+export function loadCachedSentCounts(
+  accountId: string,
+  storage: Storage = window.localStorage,
+): Record<number, number> {
+  try {
+    const raw = storage.getItem(getSentCountsKey(accountId))
+    if (!raw) return {}
+    const parsed = JSON.parse(raw) as Record<string, unknown>
+    if (!parsed || typeof parsed !== 'object') return {}
+    const result: Record<number, number> = {}
+    for (const [k, v] of Object.entries(parsed)) {
+      const id = Number(k)
+      if (Number.isSafeInteger(id) && typeof v === 'number' && Number.isFinite(v) && v >= 0) {
+        result[id] = v
+      }
+    }
+    return result
+  } catch {
+    return {}
+  }
+}
+
+export function saveCachedSentCounts(
+  accountId: string,
+  counts: Record<number, number>,
+  storage: Storage = window.localStorage,
+): void {
+  try {
+    storage.setItem(getSentCountsKey(accountId), JSON.stringify(counts))
+  } catch {
+    // Ignore storage quota errors
+  }
+}
+
 export function clearCachedGroups(
   accountId: string,
   storage: Storage = window.localStorage,
@@ -241,6 +280,7 @@ export function clearCachedGroups(
   try {
     storage.removeItem(getCacheKey(accountId))
     storage.removeItem(getDialogCacheKey(accountId))
+    storage.removeItem(getSentCountsKey(accountId))
   } catch {
     // Ignore storage errors
   }

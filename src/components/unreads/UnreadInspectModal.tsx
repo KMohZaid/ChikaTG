@@ -27,8 +27,11 @@ import {
   fetchCustomEmojiMediaMap,
   fetchPollVotesForMessage,
   fetchUnreadMessagesForDialog,
+  getCachedUnreadFetch,
+  invalidateCachedUnreadFetch,
   markDialogUnreadsAsRead,
   markSingleMessageContentsAsRead,
+  setCachedUnreadFetch,
   type CustomEmojiMedia,
   type PollVoterEntry,
   type UnreadMessageItem,
@@ -127,43 +130,27 @@ export function UnreadInspectModal({
     showToast("You can't play it here yet, open message in chat for that", 'info')
   }, [showToast])
 
-  const loadUnreads = useCallback(async () => {
-    abortRef.current?.abort()
-    const controller = new AbortController()
-    abortRef.current = controller
-
-    setLoading(true)
-    setError(null)
-
-    try {
-      const client = await getClient()
-      const res = await fetchUnreadMessagesForDialog(client, dialog, metric, {
-        signal: controller.signal,
-      })
-      if (controller.signal.aborted) return
-
-      setItems(res.items)
-      setTopicsById(res.topicsById)
-      setLoading(false)
-      onSyncCount?.(dialog.id, res.totalCount)
-
-      const customIds = res.items
+  const hydrateUnreadMedia = useCallback(
+    async (
+      client: TelegramClient,
+      fetchedItems: UnreadMessageItem[],
+      signal: AbortSignal,
+    ) => {
+      const customIds = fetchedItems
         .flatMap((it) => it.unreadReactions)
         .map((r) => r.customEmojiId)
         .filter((id): id is string => Boolean(id))
       if (customIds.length > 0) {
-        void fetchCustomEmojiMediaMap(client, customIds, { signal: controller.signal }).then(
-          (map) => {
-            if (!controller.signal.aborted && Object.keys(map).length > 0) {
-              setCustomEmojiMap((prev) => ({ ...prev, ...map }))
-            }
-          },
-        )
+        void fetchCustomEmojiMediaMap(client, customIds, { signal }).then((map) => {
+          if (!signal.aborted && Object.keys(map).length > 0) {
+            setCustomEmojiMap((prev) => ({ ...prev, ...map }))
+          }
+        })
       }
 
       const seenSenders = new Set<number>()
-      for (const item of res.items) {
-        if (controller.signal.aborted) break
+      for (const item of fetchedItems) {
+        if (signal.aborted) break
 
         if (item.senderId && item.senderPhotoLocation && !seenSenders.has(item.senderId)) {
           seenSenders.add(item.senderId)
@@ -174,7 +161,7 @@ export function UnreadInspectModal({
             client,
             item.senderPhotoLocation,
           ).then((url) => {
-            if (url && !controller.signal.aborted) {
+            if (url && !signal.aborted) {
               setSenderAvatars((prev) => ({ ...prev, [senderId]: url }))
             }
           })
@@ -186,7 +173,7 @@ export function UnreadInspectModal({
           void (async () => {
             try {
               const buf = await client.downloadAsBuffer(loc)
-              if (controller.signal.aborted) return
+              if (signal.aborted) return
               const copy = new Uint8Array(buf.byteLength)
               copy.set(buf)
               const url = URL.createObjectURL(new Blob([copy], { type: 'image/jpeg' }))
@@ -197,13 +184,61 @@ export function UnreadInspectModal({
           })()
         }
       }
-    } catch (err) {
-      if (!isAbortError(err, controller.signal)) {
-        setError(friendlyTelegramError(err))
-        setLoading(false)
+    },
+    [accountId],
+  )
+
+  const loadUnreads = useCallback(
+    async (forceRefresh = false) => {
+      abortRef.current?.abort()
+      const controller = new AbortController()
+      abortRef.current = controller
+
+      if (!forceRefresh) {
+        const cached = getCachedUnreadFetch(accountId, dialog.id, metric)
+        if (cached) {
+          setItems(cached.result.items)
+          setTopicsById(cached.result.topicsById)
+          setLoading(false)
+          setError(null)
+          onSyncCount?.(dialog.id, cached.result.totalCount)
+          void getClient()
+            .then((client) => {
+              if (!controller.signal.aborted) {
+                return hydrateUnreadMedia(client, cached.result.items, controller.signal)
+              }
+            })
+            .catch(() => {})
+          return
+        }
       }
-    }
-  }, [accountId, dialog, getClient, metric, onSyncCount])
+
+      setLoading(true)
+      setError(null)
+
+      try {
+        const client = await getClient()
+        const res = await fetchUnreadMessagesForDialog(client, dialog, metric, {
+          signal: controller.signal,
+        })
+        if (controller.signal.aborted) return
+
+        setCachedUnreadFetch(accountId, dialog.id, metric, res)
+        setItems(res.items)
+        setTopicsById(res.topicsById)
+        setLoading(false)
+        onSyncCount?.(dialog.id, res.totalCount)
+
+        void hydrateUnreadMedia(client, res.items, controller.signal)
+      } catch (err) {
+        if (!isAbortError(err, controller.signal)) {
+          setError(friendlyTelegramError(err))
+          setLoading(false)
+        }
+      }
+    },
+    [accountId, dialog, getClient, hydrateUnreadMedia, metric, onSyncCount],
+  )
 
   useEffect(() => {
     void loadUnreads()
@@ -231,6 +266,7 @@ export function UnreadInspectModal({
       const client = await getClient()
       if (confirmTarget.mode === 'all') {
         await markDialogUnreadsAsRead(client, dialog.id, metric)
+        invalidateCachedUnreadFetch(accountId, dialog.id, metric)
         setPendingConfirm(null)
         onMarkedAsRead(dialog.id)
         onClose()
@@ -240,6 +276,11 @@ export function UnreadInspectModal({
       await markSingleMessageContentsAsRead(client, dialog.id, confirmTarget.item.id)
       const nextItems = items.filter((it) => it.id !== confirmTarget.item.id)
       setItems(nextItems)
+      setCachedUnreadFetch(accountId, dialog.id, metric, {
+        items: nextItems,
+        topicsById,
+        totalCount: nextItems.length,
+      })
       setPendingConfirm(null)
       onSyncCount?.(dialog.id, nextItems.length)
       showToast(`Marked message #${confirmTarget.item.id} as read.`, 'success')
@@ -463,6 +504,17 @@ export function UnreadInspectModal({
           <div className="flex shrink-0 items-center gap-2">
             <button
               type="button"
+              disabled={loading || markingRead}
+              onClick={() => void loadUnreads(true)}
+              aria-label="Refresh unread items"
+              className="inline-flex items-center gap-1.5 rounded-xl border border-zinc-700 bg-zinc-950 px-3 py-2 text-xs font-semibold text-zinc-200 transition hover:bg-zinc-800 disabled:opacity-50"
+            >
+              <RefreshCw className={`size-3.5 ${loading ? 'animate-spin text-blue-400' : 'text-blue-400'}`} />
+              <span>Refresh</span>
+            </button>
+
+            <button
+              type="button"
               disabled={markingRead}
               onClick={() => setPendingConfirm({ mode: 'all' })}
               className="inline-flex items-center gap-1.5 rounded-xl bg-red-600 px-3 py-2 text-xs font-semibold text-white transition hover:bg-red-500 disabled:opacity-50"
@@ -501,7 +553,7 @@ export function UnreadInspectModal({
               <p>{error}</p>
               <button
                 type="button"
-                onClick={() => void loadUnreads()}
+                onClick={() => void loadUnreads(true)}
                 className="inline-flex items-center gap-1.5 rounded-xl border border-zinc-700 bg-zinc-950 px-3 py-1.5 text-xs font-semibold text-zinc-100 hover:bg-zinc-800"
               >
                 <RefreshCw className="size-3.5" />

@@ -465,6 +465,74 @@ export async function fetchAllGroupsResumable(
   }
 }
 
+export async function refreshDialogsUnreadCounts(
+  client: TelegramClient,
+  dialogIds: number[],
+  options: {
+    signal?: AbortSignal
+    batchSize?: number
+    pageDelayMs?: number
+    onProgress?: (updated: CachedDialog[], processed: number, total: number) => void
+    onFloodWait?: (seconds: number) => void
+    sleep?: (ms: number, signal?: AbortSignal) => Promise<void>
+  } = {},
+): Promise<CachedDialog[]> {
+  const {
+    signal,
+    batchSize = 50,
+    pageDelayMs = 200,
+    onProgress,
+    onFloodWait,
+    sleep = sleepWithSignal,
+  } = options
+
+  const uniqueIds = Array.from(new Set(dialogIds))
+  const total = uniqueIds.length
+  const updated: CachedDialog[] = []
+  let processed = 0
+
+  for (let i = 0; i < uniqueIds.length; i += batchSize) {
+    if (signal?.aborted) break
+    const chunkIds = uniqueIds.slice(i, i + batchSize)
+    const inputPeers: tl.TypeInputDialogPeer[] = []
+
+    for (const id of chunkIds) {
+      if (signal?.aborted) break
+      try {
+        const peer = await client.resolvePeer(id)
+        inputPeers.push({ _: 'inputDialogPeer', peer })
+      } catch {
+        // Skip peer if accessHash is unavailable locally
+      }
+    }
+
+    if (inputPeers.length > 0 && !signal?.aborted) {
+      const res = await withFloodWaitRetry(
+        () =>
+          client.call({
+            _: 'messages.getPeerDialogs',
+            peers: inputPeers,
+          }),
+        { signal, onFloodWait, sleep },
+      )
+
+      const parsed = Dialog.parseTlDialogs(res)
+      for (const dialog of parsed) {
+        updated.push(classifyDialog(dialog, dialog.isArchived))
+      }
+    }
+
+    processed = Math.min(total, i + chunkIds.length)
+    onProgress?.([...updated], processed, total)
+
+    if (pageDelayMs > 0 && processed < total && !signal?.aborted) {
+      await sleep(pageDelayMs, signal)
+    }
+  }
+
+  return updated
+}
+
 export async function lookupGroupByInput(
   client: TelegramClient,
   rawInput: string,

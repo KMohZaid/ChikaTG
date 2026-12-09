@@ -86,6 +86,58 @@ export interface UnreadFetchResult {
   totalCount: number
 }
 
+export const UNREAD_FETCH_CACHE_TTL_MS = 30 * 60 * 1000
+
+const unreadFetchCache = new Map<
+  string,
+  { fetchedAt: number; result: UnreadFetchResult }
+>()
+
+function getUnreadFetchCacheKey(
+  accountId: string,
+  dialogId: number,
+  metric: Exclude<UnreadMetric, 'messages'>,
+): string {
+  return `${accountId}:${dialogId}:${metric}`
+}
+
+export function getCachedUnreadFetch(
+  accountId: string,
+  dialogId: number,
+  metric: Exclude<UnreadMetric, 'messages'>,
+  now = Date.now(),
+): { fetchedAt: number; result: UnreadFetchResult } | null {
+  const key = getUnreadFetchCacheKey(accountId, dialogId, metric)
+  const entry = unreadFetchCache.get(key)
+  if (!entry) return null
+  if (now - entry.fetchedAt > UNREAD_FETCH_CACHE_TTL_MS) {
+    unreadFetchCache.delete(key)
+    return null
+  }
+  return entry
+}
+
+export function setCachedUnreadFetch(
+  accountId: string,
+  dialogId: number,
+  metric: Exclude<UnreadMetric, 'messages'>,
+  result: UnreadFetchResult,
+  now = Date.now(),
+): void {
+  unreadFetchCache.set(getUnreadFetchCacheKey(accountId, dialogId, metric), {
+    fetchedAt: now,
+    result,
+  })
+}
+
+export function invalidateCachedUnreadFetch(
+  accountId: string,
+  dialogId: number,
+  metric: Exclude<UnreadMetric, 'messages'>,
+): void {
+  unreadFetchCache.delete(getUnreadFetchCacheKey(accountId, dialogId, metric))
+}
+
 export function buildTelegramMessageLink(
   dialog: Pick<CachedDialog, 'id' | 'username'>,
   messageId: number,

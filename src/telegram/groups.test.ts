@@ -8,6 +8,7 @@ import {
   lookupGroupByInput,
   matchesGroupSearch,
   parseGroupLookupInput,
+  refreshDialogsUnreadCounts,
 } from './groups'
 import type { EligibleGroup } from './types'
 
@@ -399,6 +400,60 @@ describe('fetchAllGroupsResumable', () => {
     expect(buildTelegramChatLink({ id: -100123456, username: null })).toEqual({
       url: 'https://t.me/c/123456/1',
       isPrivate: true,
+    })
+  })
+
+  it('refreshes unread counts for targeted dialog IDs via messages.getPeerDialogs', async () => {
+    const fakeClient = {
+      resolvePeer: vi.fn(async (id: number) => ({
+        _: 'inputPeerChannel',
+        channelId: Math.abs(id) - 1000000000000,
+        accessHash: Long.fromNumber(1),
+      })),
+      call: vi.fn(async () => ({
+        _: 'messages.peerDialogs',
+        dialogs: [
+          {
+            _: 'dialog',
+            peer: { _: 'peerChannel', channelId: 10 },
+            topMessage: 1,
+            readInboxMaxId: 1,
+            readOutboxMaxId: 1,
+            unreadCount: 9,
+            unreadMentionsCount: 3,
+            unreadReactionsCount: 2,
+            unreadPollVotesCount: 1,
+            notifySettings: { _: 'peerNotifySettings' },
+          },
+        ],
+        messages: [],
+        chats: [
+          {
+            _: 'channel',
+            id: 10,
+            title: 'Targeted Group',
+            accessHash: Long.fromNumber(1),
+            date: 1700000000,
+            megagroup: true,
+            photo: { _: 'chatPhotoEmpty' },
+          },
+        ],
+        users: [],
+        state: { _: 'updates.state', pts: 1, qts: 0, date: 1, seq: 0, unreadCount: 0 },
+      })),
+    } as unknown as TelegramClient
+
+    const updated = await refreshDialogsUnreadCounts(fakeClient, [-1000000000010], {
+      pageDelayMs: 0,
+      sleep: async () => {},
+    })
+    expect(updated).toHaveLength(1)
+    expect(updated[0]).toMatchObject({
+      title: 'Targeted Group',
+      unreadCount: 9,
+      unreadMentionsCount: 3,
+      unreadReactionsCount: 2,
+      unreadPollVotesCount: 1,
     })
   })
 })

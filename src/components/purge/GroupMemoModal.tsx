@@ -27,6 +27,7 @@ interface GroupMemoModalProps {
   group: EligibleGroup
   avatarUrl?: string | null
   getClient: () => Promise<TelegramClient>
+  onSentCountUpdated?: (groupId: number, count: number) => void
   onClose: () => void
 }
 
@@ -40,6 +41,7 @@ export function GroupMemoModal({
   group,
   avatarUrl,
   getClient,
+  onSentCountUpdated,
   onClose,
 }: GroupMemoModalProps) {
   const { setIsPurging } = useAccounts()
@@ -103,6 +105,7 @@ export function GroupMemoModal({
       if (controller.signal.aborted) return
       setCountFloodWait(0)
       setMessageCount(count)
+      onSentCountUpdated?.(group.id, count)
       setSnapshot((prev) => ({
         ...prev,
         phase: 'idle',
@@ -162,8 +165,10 @@ export function GroupMemoModal({
       setSnapshot(result)
       if (result.phase === 'completed') {
         setMessageCount(0)
+        onSentCountUpdated?.(group.id, 0)
       } else if (result.remainingCount !== null) {
         setMessageCount(result.remainingCount)
+        onSentCountUpdated?.(group.id, result.remainingCount)
       }
     } catch (err) {
       setSnapshot((prev) => ({

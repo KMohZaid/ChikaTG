@@ -3,9 +3,11 @@ import {
   clearCachedGroups,
   clearTelegramGroupBackup,
   loadCachedGroups,
+  loadCachedSentCounts,
   preserveGroupsForTelegramUser,
   restoreGroupsForTelegramUser,
   saveCachedGroups,
+  saveCachedSentCounts,
   upsertCachedGroups,
 } from './group-cache'
 import type { EligibleGroup } from './types'
@@ -70,5 +72,10 @@ describe('group-cache', () => {
     preserveGroupsForTelegramUser('new-acc', 999)
     clearTelegramGroupBackup(999)
     expect(restoreGroupsForTelegramUser('fresh-acc', 999)).toBeNull()
+
+    saveCachedSentCounts('acc-s', { [-1001]: 15, [-1002]: 0 })
+    expect(loadCachedSentCounts('acc-s')).toEqual({ [-1001]: 15, [-1002]: 0 })
+    clearCachedGroups('acc-s')
+    expect(loadCachedSentCounts('acc-s')).toEqual({})
   })
 })
