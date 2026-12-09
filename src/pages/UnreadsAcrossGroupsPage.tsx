@@ -5,6 +5,7 @@ import {
   ArrowUpNarrowWide,
   AtSign,
   BarChart3,
+  CheckCircle2,
   ExternalLink,
   FolderSync,
   Heart,
@@ -90,6 +91,7 @@ export function UnreadsAcrossGroupsPage() {
   const chatMapRef = useRef<Map<number, Chat>>(new Map())
   const avatarRequestedRef = useRef<Set<number>>(new Set())
   const listAbortRef = useRef<AbortController | null>(null)
+  const successToastTimerRef = useRef<number | null>(null)
 
   const [allDialogs, setAllDialogs] = useState<CachedDialog[]>([])
   const [cacheUpdatedAt, setCacheUpdatedAt] = useState<number | null>(null)
@@ -111,6 +113,7 @@ export function UnreadsAcrossGroupsPage() {
   } | null>(null)
 
   const [floodWaitSeconds, setFloodWaitSeconds] = useState(0)
+  const [successToast, setSuccessToast] = useState<string | null>(null)
 
   const cancelOngoingNetwork = useCallback(() => {
     listAbortRef.current?.abort()
@@ -146,6 +149,9 @@ export function UnreadsAcrossGroupsPage() {
   useEffect(() => {
     return () => {
       cancelOngoingNetwork()
+      if (successToastTimerRef.current !== null) {
+        window.clearTimeout(successToastTimerRef.current)
+      }
     }
   }, [cancelOngoingNetwork])
 
@@ -335,12 +341,21 @@ export function UnreadsAcrossGroupsPage() {
   const handleMarkedAsRead = useCallback(
     (dialogId: number) => {
       if (!activeAccount) return
+      const targetTitle =
+        allDialogs.find((d) => d.id === dialogId)?.title ?? 'this group'
       const updated = clearCachedDialogUnread(activeAccount.id, dialogId, metric)
       if (updated) {
         setAllDialogs(updated)
       }
+      setSuccessToast(`Marked all unread items in ${targetTitle} as read.`)
+      if (successToastTimerRef.current !== null) {
+        window.clearTimeout(successToastTimerRef.current)
+      }
+      successToastTimerRef.current = window.setTimeout(() => {
+        setSuccessToast(null)
+      }, 4000)
     },
-    [activeAccount, metric],
+    [activeAccount, allDialogs, metric],
   )
 
   const handleSyncUnreadCount = useCallback(
@@ -738,6 +753,24 @@ export function UnreadsAcrossGroupsPage() {
         contextLabel="Scanning your chats"
         onStop={cancelOngoingNetwork}
       />
+
+      {successToast && (
+        <div
+          role="status"
+          className="fixed bottom-4 right-4 z-50 flex max-w-sm items-center gap-2.5 rounded-2xl border border-emerald-500/40 bg-zinc-900 px-4 py-3 text-xs font-medium text-emerald-100 shadow-2xl"
+        >
+          <CheckCircle2 className="size-4 shrink-0 text-emerald-400" />
+          <span className="flex-1">{successToast}</span>
+          <button
+            type="button"
+            aria-label="Dismiss notice"
+            onClick={() => setSuccessToast(null)}
+            className="rounded-lg p-1 text-zinc-400 hover:bg-zinc-800 hover:text-zinc-100"
+          >
+            <X className="size-3.5" />
+          </button>
+        </div>
+      )}
     </div>
   )
 }

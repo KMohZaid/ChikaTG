@@ -1,4 +1,5 @@
 import {
+  Long,
   Message,
   PeersIndex,
   type FileDownloadLocation,
@@ -24,11 +25,17 @@ export type UnreadMediaKind =
 export interface UnreadReactionEntry {
   emoji: string
   isCustomEmoji: boolean
+  customEmojiId?: string
   reactorId: number
   reactorName: string
   reactorUsername: string | null
   date: Date
 }
+
+export type CustomEmojiMedia =
+  | { kind: 'lottie'; animationData: Record<string, unknown>; fallbackEmoji: string }
+  | { kind: 'video'; url: string; fallbackEmoji: string }
+  | { kind: 'image'; url: string; fallbackEmoji: string }
 
 export interface UnreadPollOption {
   text: string
@@ -192,15 +199,29 @@ function mapMessageToUnreadItem(msg: Message, isForum: boolean): UnreadMessageIt
   }
 }
 
-function formatTlReaction(reaction: tl.TypeReaction): { emoji: string; isCustomEmoji: boolean } {
+function normalizeStandardEmoji(raw: string): string {
+  // Telegram stores some heart/symbol emojis without FE0F, which causes monochrome glyph rendering
+  if (raw === '\u2764') return '\u2764\uFE0F'
+  return raw
+}
+
+function formatTlReaction(reaction: tl.TypeReaction): {
+  emoji: string
+  isCustomEmoji: boolean
+  customEmojiId?: string
+} {
   if (reaction._ === 'reactionEmoji') {
-    return { emoji: reaction.emoticon, isCustomEmoji: false }
+    return { emoji: normalizeStandardEmoji(reaction.emoticon), isCustomEmoji: false }
   }
   if (reaction._ === 'reactionPaid') {
     return { emoji: '⭐', isCustomEmoji: false }
   }
   if (reaction._ === 'reactionCustomEmoji') {
-    return { emoji: '✨', isCustomEmoji: true }
+    return {
+      emoji: '✨',
+      isCustomEmoji: true,
+      customEmojiId: reaction.documentId.toString(),
+    }
   }
   return { emoji: '👍', isCustomEmoji: false }
 }
@@ -210,7 +231,7 @@ function extractUnreadReactions(msg: Message): UnreadReactionEntry[] {
   return recent
     .filter((r) => r.unread)
     .map((r) => {
-      const { emoji, isCustomEmoji } = formatTlReaction(r.raw.reaction)
+      const { emoji, isCustomEmoji, customEmojiId } = formatTlReaction(r.raw.reaction)
       const peer = r.peer
       const reactorName =
         peer.type === 'user'
@@ -219,12 +240,89 @@ function extractUnreadReactions(msg: Message): UnreadReactionEntry[] {
       return {
         emoji,
         isCustomEmoji,
+        customEmojiId,
         reactorId: r.peerId,
         reactorName,
         reactorUsername: peer.username ?? null,
         date: new Date(r.raw.date * 1000),
       }
     })
+}
+
+const customEmojiCache = new Map<string, CustomEmojiMedia>()
+
+async function gunzipToString(bytes: Uint8Array): Promise<string> {
+  const copy = new Uint8Array(bytes.byteLength)
+  copy.set(bytes)
+  const stream = new Blob([copy]).stream().pipeThrough(new DecompressionStream('gzip'))
+  return new Response(stream).text()
+}
+
+export async function fetchCustomEmojiMediaMap(
+  client: TelegramClient,
+  customEmojiIds: string[],
+  options: { signal?: AbortSignal } = {},
+): Promise<Record<string, CustomEmojiMedia>> {
+  const result: Record<string, CustomEmojiMedia> = {}
+  const missingIds: string[] = []
+
+  for (const id of new Set(customEmojiIds)) {
+    const cached = customEmojiCache.get(id)
+    if (cached) {
+      result[id] = cached
+    } else {
+      missingIds.push(id)
+    }
+  }
+
+  if (missingIds.length === 0 || options.signal?.aborted) {
+    return result
+  }
+
+  try {
+    const longIds = missingIds.map((id) => Long.fromString(id))
+    const stickers = await client.getCustomEmojis(longIds)
+    for (let i = 0; i < missingIds.length; i++) {
+      if (options.signal?.aborted) break
+      const id = missingIds[i]
+      const sticker = stickers[i]
+      if (!sticker) continue
+
+      try {
+        const buf = await client.downloadAsBuffer(sticker)
+        if (options.signal?.aborted) break
+        const fallbackEmoji = sticker.emoji ? normalizeStandardEmoji(sticker.emoji) : '✨'
+
+        if (sticker.sourceType === 'animated' && typeof DecompressionStream !== 'undefined') {
+          const jsonStr = await gunzipToString(buf)
+          const animationData = JSON.parse(jsonStr) as Record<string, unknown>
+          const media: CustomEmojiMedia = { kind: 'lottie', animationData, fallbackEmoji }
+          customEmojiCache.set(id, media)
+          result[id] = media
+        } else if (sticker.sourceType === 'video') {
+          const copy = new Uint8Array(buf.byteLength)
+          copy.set(buf)
+          const url = URL.createObjectURL(new Blob([copy], { type: 'video/webm' }))
+          const media: CustomEmojiMedia = { kind: 'video', url, fallbackEmoji }
+          customEmojiCache.set(id, media)
+          result[id] = media
+        } else {
+          const copy = new Uint8Array(buf.byteLength)
+          copy.set(buf)
+          const url = URL.createObjectURL(new Blob([copy], { type: 'image/webp' }))
+          const media: CustomEmojiMedia = { kind: 'image', url, fallbackEmoji }
+          customEmojiCache.set(id, media)
+          result[id] = media
+        }
+      } catch {
+        // Fallback to static emoji if a single custom emoji fails to download/decode
+      }
+    }
+  } catch {
+    // Graceful fallback if getCustomEmojis fails
+  }
+
+  return result
 }
 
 function extractReactionSummary(msg: Message): Array<{ emoji: string; count: number }> {

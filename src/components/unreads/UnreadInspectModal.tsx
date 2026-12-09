@@ -4,6 +4,7 @@ import {
   Archive,
   BarChart3,
   CheckCheck,
+  CheckCircle2,
   ExternalLink,
   FileText,
   Hash,
@@ -23,16 +24,19 @@ import { isAbortError } from '../../telegram/flood-wait'
 import type { CachedDialog, DialogKind } from '../../telegram/types'
 import {
   buildTelegramMessageLink,
+  fetchCustomEmojiMediaMap,
   fetchPollVotesForMessage,
   fetchUnreadMessagesForDialog,
   markDialogUnreadsAsRead,
   markSingleMessageContentsAsRead,
+  type CustomEmojiMedia,
   type PollVoterEntry,
   type UnreadMessageItem,
   type UnreadMetric,
 } from '../../telegram/unreads'
 import { DashRing } from '../loading-ui/DashRing'
 import { Avatar } from '../ui/Avatar'
+import { ReactionEmojiBadge } from './ReactionEmojiBadge'
 
 interface UnreadInspectModalProps {
   accountId: string
@@ -103,20 +107,25 @@ export function UnreadInspectModal({
   const [topicsById, setTopicsById] = useState<Record<number, string>>({})
   const [senderAvatars, setSenderAvatars] = useState<Record<number, string>>({})
   const [mediaUrls, setMediaUrls] = useState<Record<number, string>>({})
+  const [customEmojiMap, setCustomEmojiMap] = useState<Record<string, CustomEmojiMedia>>({})
   const [markingRead, setMarkingRead] = useState(false)
   const [pendingConfirm, setPendingConfirm] = useState<PendingMarkConfirm | null>(null)
   const [pollVotesMap, setPollVotesMap] = useState<Record<number, PollVotesState>>({})
-  const [toastMessage, setToastMessage] = useState<string | null>(null)
+  const [toast, setToast] = useState<{ text: string; kind: 'info' | 'success' } | null>(null)
 
-  const showUnsupportedPlayToast = useCallback(() => {
-    setToastMessage("You can't play it here yet, open message in chat for that")
+  const showToast = useCallback((text: string, kind: 'info' | 'success') => {
+    setToast({ text, kind })
     if (toastTimerRef.current !== null) {
       window.clearTimeout(toastTimerRef.current)
     }
     toastTimerRef.current = window.setTimeout(() => {
-      setToastMessage(null)
+      setToast(null)
     }, 4000)
   }, [])
+
+  const showUnsupportedPlayToast = useCallback(() => {
+    showToast("You can't play it here yet, open message in chat for that", 'info')
+  }, [showToast])
 
   const loadUnreads = useCallback(async () => {
     abortRef.current?.abort()
@@ -137,6 +146,20 @@ export function UnreadInspectModal({
       setTopicsById(res.topicsById)
       setLoading(false)
       onSyncCount?.(dialog.id, res.totalCount)
+
+      const customIds = res.items
+        .flatMap((it) => it.unreadReactions)
+        .map((r) => r.customEmojiId)
+        .filter((id): id is string => Boolean(id))
+      if (customIds.length > 0) {
+        void fetchCustomEmojiMediaMap(client, customIds, { signal: controller.signal }).then(
+          (map) => {
+            if (!controller.signal.aborted && Object.keys(map).length > 0) {
+              setCustomEmojiMap((prev) => ({ ...prev, ...map }))
+            }
+          },
+        )
+      }
 
       const seenSenders = new Set<number>()
       for (const item of res.items) {
@@ -219,6 +242,7 @@ export function UnreadInspectModal({
       setItems(nextItems)
       setPendingConfirm(null)
       onSyncCount?.(dialog.id, nextItems.length)
+      showToast(`Marked message #${confirmTarget.item.id} as read.`, 'success')
     } catch (err) {
       setError(friendlyTelegramError(err))
       setPendingConfirm(null)
@@ -319,9 +343,12 @@ export function UnreadInspectModal({
                 {reactions.map((r, idx) => (
                   <span
                     key={`${r.reactorId}:${r.emoji}:${idx}`}
-                    className="inline-flex items-center gap-1 rounded-full border border-amber-500/30 bg-zinc-950/70 px-2 py-0.5 text-zinc-100"
+                    className="inline-flex items-center gap-1.5 rounded-full border border-amber-500/30 bg-zinc-950/70 px-2.5 py-1 text-zinc-100"
                   >
-                    <span>{r.emoji}</span>
+                    <ReactionEmojiBadge
+                      emoji={r.emoji}
+                      media={r.customEmojiId ? customEmojiMap[r.customEmojiId] : undefined}
+                    />
                     <span>{r.reactorName}</span>
                     {r.reactorUsername && <span className="text-zinc-400">@{r.reactorUsername}</span>}
                   </span>
@@ -438,7 +465,7 @@ export function UnreadInspectModal({
               type="button"
               disabled={markingRead}
               onClick={() => setPendingConfirm({ mode: 'all' })}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-3 py-2 text-xs font-semibold text-white transition hover:bg-emerald-500 disabled:opacity-50"
+              className="inline-flex items-center gap-1.5 rounded-xl bg-red-600 px-3 py-2 text-xs font-semibold text-white transition hover:bg-red-500 disabled:opacity-50"
             >
               {markingRead ? (
                 <DashRing className="size-3.5 text-white" />
@@ -772,9 +799,14 @@ export function UnreadInspectModal({
                                       key={`${reaction.reactorId}:${reaction.emoji}:${idx}`}
                                       className="inline-flex items-center gap-1.5 rounded-full border border-zinc-700 bg-zinc-950 px-2.5 py-1 text-xs text-zinc-200"
                                     >
-                                      <span className="text-sm leading-none">
-                                        {reaction.emoji}
-                                      </span>
+                                      <ReactionEmojiBadge
+                                        emoji={reaction.emoji}
+                                        media={
+                                          reaction.customEmojiId
+                                            ? customEmojiMap[reaction.customEmojiId]
+                                            : undefined
+                                        }
+                                      />
                                       <span className="font-medium text-zinc-100">
                                         {reaction.reactorName}
                                       </span>
@@ -782,9 +814,6 @@ export function UnreadInspectModal({
                                         <span className="text-zinc-400">
                                           @{reaction.reactorUsername}
                                         </span>
-                                      )}
-                                      {reaction.isCustomEmoji && (
-                                        <span className="text-[10px] text-zinc-500">(custom)</span>
                                       )}
                                     </div>
                                   ))}
@@ -835,8 +864,32 @@ export function UnreadInspectModal({
             <p className="mt-2 text-sm leading-relaxed text-zinc-300">
               {pendingConfirm.mode === 'all'
                 ? `This will mark all ${METRIC_LABELS[metric].toLowerCase()} in ${dialog.title} as read.`
-                : `This will mark message #${pendingConfirm.item.id} as read.`}
+                : `Double-check that you want to mark this message as read:`}
             </p>
+
+            {pendingConfirm.mode === 'single' && (
+              <div className="mt-3 space-y-1.5 rounded-2xl border border-zinc-800 bg-zinc-950 p-3 text-xs">
+                <div className="flex flex-wrap items-center justify-between gap-2 text-zinc-400">
+                  <span className="font-semibold text-zinc-100">
+                    {pendingConfirm.item.senderName}
+                    {pendingConfirm.item.senderUsername && (
+                      <span className="ml-1 font-normal text-zinc-400">
+                        @{pendingConfirm.item.senderUsername}
+                      </span>
+                    )}
+                  </span>
+                  <span>
+                    {formatMessageTime(pendingConfirm.item.date)} · #{pendingConfirm.item.id}
+                  </span>
+                </div>
+                <p className="line-clamp-4 whitespace-pre-wrap break-words text-sm text-zinc-200">
+                  {pendingConfirm.item.text ||
+                    pendingConfirm.item.pollQuestion ||
+                    pendingConfirm.item.mediaLabel ||
+                    'Message'}
+                </p>
+              </div>
+            )}
 
             {renderConfirmCrossWarning(pendingConfirm)}
 
@@ -853,7 +906,11 @@ export function UnreadInspectModal({
                 type="button"
                 disabled={markingRead}
                 onClick={() => void executeMarkAsRead(pendingConfirm)}
-                className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-4 py-2 text-sm font-semibold text-white transition hover:bg-emerald-500 disabled:opacity-50"
+                className={
+                  pendingConfirm.mode === 'all'
+                    ? 'inline-flex items-center gap-1.5 rounded-xl bg-red-600 px-4 py-2 text-sm font-semibold text-white transition hover:bg-red-500 disabled:opacity-50'
+                    : 'inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-4 py-2 text-sm font-semibold text-white transition hover:bg-emerald-500 disabled:opacity-50'
+                }
               >
                 {markingRead ? (
                   <DashRing className="size-4 text-white" />
@@ -867,17 +924,24 @@ export function UnreadInspectModal({
         </div>
       )}
 
-      {/* Bottom-right playback notice */}
-      {toastMessage && (
+      {/* Bottom-right status notice */}
+      {toast && (
         <div
           role="status"
-          className="fixed bottom-4 right-4 z-[60] flex max-w-sm items-center gap-3 rounded-2xl border border-zinc-700 bg-zinc-900 px-4 py-3 text-xs font-medium text-zinc-100 shadow-2xl"
+          className={
+            toast.kind === 'success'
+              ? 'fixed bottom-4 right-4 z-[60] flex max-w-sm items-center gap-2.5 rounded-2xl border border-emerald-500/40 bg-zinc-900 px-4 py-3 text-xs font-medium text-emerald-100 shadow-2xl'
+              : 'fixed bottom-4 right-4 z-[60] flex max-w-sm items-center gap-3 rounded-2xl border border-zinc-700 bg-zinc-900 px-4 py-3 text-xs font-medium text-zinc-100 shadow-2xl'
+          }
         >
-          <span className="flex-1">{toastMessage}</span>
+          {toast.kind === 'success' && (
+            <CheckCircle2 className="size-4 shrink-0 text-emerald-400" />
+          )}
+          <span className="flex-1">{toast.text}</span>
           <button
             type="button"
             aria-label="Dismiss notice"
-            onClick={() => setToastMessage(null)}
+            onClick={() => setToast(null)}
             className="rounded-lg p-1 text-zinc-400 hover:bg-zinc-800 hover:text-zinc-100"
           >
             <X className="size-3.5" />
