@@ -33,6 +33,7 @@ import {
   loadCachedDialogs,
   saveCachedDialogs,
   saveCachedGroups,
+  updateCachedDialogUnreadCount,
 } from '../telegram/group-cache'
 import {
   buildTelegramChatLink,
@@ -335,6 +336,17 @@ export function UnreadsAcrossGroupsPage() {
     (dialogId: number) => {
       if (!activeAccount) return
       const updated = clearCachedDialogUnread(activeAccount.id, dialogId, metric)
+      if (updated) {
+        setAllDialogs(updated)
+      }
+    },
+    [activeAccount, metric],
+  )
+
+  const handleSyncUnreadCount = useCallback(
+    (dialogId: number, count: number) => {
+      if (!activeAccount) return
+      const updated = updateCachedDialogUnreadCount(activeAccount.id, dialogId, metric, count)
       if (updated) {
         setAllDialogs(updated)
       }
@@ -713,6 +725,7 @@ export function UnreadsAcrossGroupsPage() {
           avatarUrl={dialogAvatars[selectedUnreadDialog.id]}
           metric={metric}
           getClient={getActiveClient}
+          onSyncCount={handleSyncUnreadCount}
           onMarkedAsRead={handleMarkedAsRead}
           onClose={() => setSelectedUnreadDialog(null)}
         />

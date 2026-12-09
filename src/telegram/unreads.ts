@@ -39,6 +39,7 @@ export interface UnreadMessageItem {
 export interface UnreadFetchResult {
   items: UnreadMessageItem[]
   topicsById: Record<number, string>
+  totalCount: number
 }
 
 export function buildTelegramMessageLink(
@@ -142,6 +143,7 @@ export async function fetchUnreadMessagesForDialog(
   const isForum = dialog.kind === 'forum'
   const items: UnreadMessageItem[] = []
   const seenIds = new Set<number>()
+  let totalCount: number | null = null
 
   if (metric === 'pollVotes') {
     let offset = 0
@@ -151,6 +153,9 @@ export async function fetchUnreadMessagesForDialog(
         () => client.getUnreadPollVotes(dialog.id, { offset, limit: Math.min(50, limit - items.length) }),
         { signal, onFloodWait },
       )
+      if (totalCount === null) {
+        totalCount = page.total
+      }
       if (page.length === 0) break
       for (const msg of page) {
         if (!seenIds.has(msg.id)) {
@@ -195,6 +200,14 @@ export async function fetchUnreadMessagesForDialog(
       )
 
       if (raw._ === 'messages.messagesNotModified') break
+
+      if (totalCount === null) {
+        if (raw._ === 'messages.messages') {
+          totalCount = raw.messages.filter((m) => m._ !== 'messageEmpty').length
+        } else {
+          totalCount = raw.count
+        }
+      }
 
       const peers = PeersIndex.from(raw)
       const msgs = raw.messages
@@ -241,7 +254,11 @@ export async function fetchUnreadMessagesForDialog(
     }
   }
 
-  return { items, topicsById }
+  return {
+    items,
+    topicsById,
+    totalCount: totalCount !== null ? Math.max(totalCount, items.length) : items.length,
+  }
 }
 
 export async function markDialogUnreadsAsRead(

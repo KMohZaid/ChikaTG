@@ -196,31 +196,42 @@ export function saveCachedDialogs(
   return updatedAt
 }
 
+export function updateCachedDialogUnreadCount(
+  accountId: string,
+  dialogId: number,
+  metric: 'mentions' | 'messages' | 'reactions' | 'pollVotes',
+  count: number,
+  storage: Storage = window.localStorage,
+): CachedDialog[] | null {
+  const existing = loadCachedDialogs(accountId, storage)
+  if (!existing) return null
+
+  const safeCount = Math.max(0, count)
+  const updated = existing.dialogs.map((d) => {
+    if (d.id !== dialogId) return d
+    switch (metric) {
+      case 'mentions':
+        return { ...d, unreadMentionsCount: safeCount }
+      case 'reactions':
+        return { ...d, unreadReactionsCount: safeCount }
+      case 'pollVotes':
+        return { ...d, unreadPollVotesCount: safeCount }
+      case 'messages':
+        return { ...d, unreadCount: safeCount }
+    }
+  })
+
+  saveCachedDialogs(accountId, updated, storage)
+  return updated
+}
+
 export function clearCachedDialogUnread(
   accountId: string,
   dialogId: number,
   metric: 'mentions' | 'messages' | 'reactions' | 'pollVotes',
   storage: Storage = window.localStorage,
 ): CachedDialog[] | null {
-  const existing = loadCachedDialogs(accountId, storage)
-  if (!existing) return null
-
-  const updated = existing.dialogs.map((d) => {
-    if (d.id !== dialogId) return d
-    switch (metric) {
-      case 'mentions':
-        return { ...d, unreadMentionsCount: 0 }
-      case 'reactions':
-        return { ...d, unreadReactionsCount: 0 }
-      case 'pollVotes':
-        return { ...d, unreadPollVotesCount: 0 }
-      case 'messages':
-        return { ...d, unreadCount: 0 }
-    }
-  })
-
-  saveCachedDialogs(accountId, updated, storage)
-  return updated
+  return updateCachedDialogUnreadCount(accountId, dialogId, metric, 0, storage)
 }
 
 export function clearCachedGroups(

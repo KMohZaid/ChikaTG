@@ -73,6 +73,7 @@ describe('unreads', () => {
     )
 
     expect(res.items).toHaveLength(1)
+    expect(res.totalCount).toBe(1)
     expect(res.items[0].id).toBe(77)
     expect(res.items[0].senderName).toBe('Chika')
     expect(res.items[0].senderUsername).toBe('chika_f')

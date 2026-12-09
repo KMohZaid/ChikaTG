@@ -35,6 +35,7 @@ interface UnreadInspectModalProps {
   avatarUrl?: string | null
   metric: Exclude<UnreadMetric, 'messages'>
   getClient: () => Promise<TelegramClient>
+  onSyncCount?: (dialogId: number, count: number) => void
   onMarkedAsRead: (dialogId: number) => void
   onClose: () => void
 }
@@ -73,6 +74,7 @@ export function UnreadInspectModal({
   avatarUrl,
   metric,
   getClient,
+  onSyncCount,
   onMarkedAsRead,
   onClose,
 }: UnreadInspectModalProps) {
@@ -116,6 +118,7 @@ export function UnreadInspectModal({
       setItems(res.items)
       setTopicsById(res.topicsById)
       setLoading(false)
+      onSyncCount?.(dialog.id, res.totalCount)
 
       // Hydrate sender avatars & photo/video thumbnails asynchronously
       const seenSenders = new Set<number>()
@@ -160,7 +163,7 @@ export function UnreadInspectModal({
         setLoading(false)
       }
     }
-  }, [accountId, dialog, getClient, metric])
+  }, [accountId, dialog, getClient, metric, onSyncCount])
 
   useEffect(() => {
     void loadUnreads()
