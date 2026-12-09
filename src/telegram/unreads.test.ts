@@ -2,8 +2,10 @@ import { Long, tl, type TelegramClient } from '@mtcute/web'
 import { describe, expect, it, vi } from 'vitest'
 import {
   buildTelegramMessageLink,
+  fetchPollVotesForMessage,
   fetchUnreadMessagesForDialog,
   markDialogUnreadsAsRead,
+  markSingleMessageContentsAsRead,
 } from './unreads'
 
 describe('unreads', () => {
@@ -188,5 +190,77 @@ describe('unreads', () => {
 
     await markDialogUnreadsAsRead(client, -1001, 'messages')
     expect(readHistory).toHaveBeenCalledWith(-1001)
+  })
+
+  it('marks single message contents as read via channels.readMessageContents or messages.readMessageContents', async () => {
+    const channelCall = vi.fn(async () => true)
+    const channelClient = {
+      resolvePeer: vi.fn(async () => ({
+        _: 'inputPeerChannel',
+        channelId: 12345,
+        accessHash: Long.fromNumber(99),
+      })),
+      call: channelCall,
+    } as unknown as TelegramClient
+
+    await markSingleMessageContentsAsRead(channelClient, -10012345, 777)
+    expect(channelCall).toHaveBeenCalledWith({
+      _: 'channels.readMessageContents',
+      channel: { _: 'inputChannel', channelId: 12345, accessHash: Long.fromNumber(99) },
+      id: [777],
+    })
+
+    const basicCall = vi.fn(async () => ({ _: 'messages.affectedMessages', pts: 1, ptsCount: 1 }))
+    const basicClient = {
+      resolvePeer: vi.fn(async () => ({ _: 'inputPeerChat', chatId: 55 })),
+      call: basicCall,
+    } as unknown as TelegramClient
+
+    await markSingleMessageContentsAsRead(basicClient, -55, 888)
+    expect(basicCall).toHaveBeenCalledWith({
+      _: 'messages.readMessageContents',
+      id: [888],
+    })
+  })
+
+  it('fetches poll voters and maps chosen options', async () => {
+    const client = {
+      resolvePeer: vi.fn(async () => ({
+        _: 'inputPeerChannel',
+        channelId: 12345,
+        accessHash: Long.fromNumber(99),
+      })),
+      call: vi.fn(async () => ({
+        _: 'messages.votesList',
+        count: 1,
+        votes: [
+          {
+            _: 'messagePeerVote',
+            peer: { _: 'peerUser', userId: 42 },
+            option: new Uint8Array([0x30]),
+            date: 1700000100,
+          },
+        ],
+        chats: [],
+        users: [
+          {
+            _: 'user',
+            id: 42,
+            firstName: 'Chika',
+            username: 'chika_f',
+            accessHash: Long.fromNumber(42),
+          },
+        ],
+      })),
+    } as unknown as TelegramClient
+
+    const res = await fetchPollVotesForMessage(client, -10012345, 500)
+    expect(res.count).toBe(1)
+    expect(res.voters[0]).toMatchObject({
+      voterId: 42,
+      voterName: 'Chika',
+      voterUsername: 'chika_f',
+      optionDataHexes: ['30'],
+    })
   })
 })

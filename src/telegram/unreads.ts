@@ -30,6 +30,31 @@ export interface UnreadReactionEntry {
   date: Date
 }
 
+export interface UnreadPollOption {
+  text: string
+  voters: number
+  chosen: boolean
+  dataHex: string
+}
+
+export interface UnreadPollInfo {
+  question: string
+  totalVoters: number
+  isPublic: boolean
+  isQuiz: boolean
+  isMultiple: boolean
+  hasUnreadVotes: boolean
+  options: UnreadPollOption[]
+}
+
+export interface PollVoterEntry {
+  voterId: number
+  voterName: string
+  voterUsername: string | null
+  optionDataHexes: string[]
+  date: Date
+}
+
 export interface UnreadMessageItem {
   id: number
   date: Date
@@ -43,6 +68,7 @@ export interface UnreadMessageItem {
   mediaLabel: string | null
   mediaLocation: FileDownloadLocation | null
   pollQuestion: string | null
+  pollInfo: UnreadPollInfo | null
   unreadReactions: UnreadReactionEntry[]
   reactionSummary: Array<{ emoji: string; count: number }>
 }
@@ -64,6 +90,14 @@ export function buildTelegramMessageLink(
   return `https://t.me/c/${bareId}/${messageId}`
 }
 
+function bytesToHex(bytes: Uint8Array): string {
+  let out = ''
+  for (let i = 0; i < bytes.length; i++) {
+    out += bytes[i].toString(16).padStart(2, '0')
+  }
+  return out
+}
+
 function mapMessageToUnreadItem(msg: Message, isForum: boolean): UnreadMessageItem {
   const sender = msg.sender
   const senderName =
@@ -79,6 +113,7 @@ function mapMessageToUnreadItem(msg: Message, isForum: boolean): UnreadMessageIt
   let mediaLabel: string | null = null
   let mediaLocation: FileDownloadLocation | null = null
   let pollQuestion: string | null = null
+  let pollInfo: UnreadPollInfo | null = null
 
   const media = msg.media
   if (media) {
@@ -116,6 +151,20 @@ function mapMessageToUnreadItem(msg: Message, isForum: boolean): UnreadMessageIt
         mediaKind = 'poll'
         mediaLabel = 'Poll'
         pollQuestion = media.question
+        pollInfo = {
+          question: media.question,
+          totalVoters: media.voters,
+          isPublic: media.isPublic,
+          isQuiz: media.isQuiz,
+          isMultiple: media.isMultiple,
+          hasUnreadVotes: media.hasUnreadVotes,
+          options: media.answers.map((ans) => ({
+            text: ans.text,
+            voters: ans.voters,
+            chosen: ans.chosen,
+            dataHex: bytesToHex(ans.data),
+          })),
+        }
         break
       default:
         mediaKind = 'other'
@@ -137,6 +186,7 @@ function mapMessageToUnreadItem(msg: Message, isForum: boolean): UnreadMessageIt
     mediaLabel,
     mediaLocation,
     pollQuestion,
+    pollInfo,
     unreadReactions: extractUnreadReactions(msg),
     reactionSummary: extractReactionSummary(msg),
   }
@@ -350,4 +400,126 @@ export async function markDialogUnreadsAsRead(
   }
 
   await withFloodWaitRetry(() => client.readHistory(dialogId), { signal, onFloodWait })
+}
+
+export async function markSingleMessageContentsAsRead(
+  client: TelegramClient,
+  dialogId: number,
+  messageId: number,
+  options: {
+    signal?: AbortSignal
+    onFloodWait?: (seconds: number) => void
+  } = {},
+): Promise<void> {
+  const { signal, onFloodWait } = options
+  const peer = await withFloodWaitRetry(() => client.resolvePeer(dialogId), {
+    signal,
+    onFloodWait,
+  })
+
+  if (peer._ === 'inputPeerChannel') {
+    await withFloodWaitRetry(
+      () =>
+        client.call({
+          _: 'channels.readMessageContents',
+          channel: {
+            _: 'inputChannel',
+            channelId: peer.channelId,
+            accessHash: peer.accessHash,
+          },
+          id: [messageId],
+        }),
+      { signal, onFloodWait },
+    )
+    return
+  }
+
+  await withFloodWaitRetry(
+    () =>
+      client.call({
+        _: 'messages.readMessageContents',
+        id: [messageId],
+      }),
+    { signal, onFloodWait },
+  )
+}
+
+export async function fetchPollVotesForMessage(
+  client: TelegramClient,
+  dialogId: number,
+  messageId: number,
+  options: {
+    signal?: AbortSignal
+    limit?: number
+    onFloodWait?: (seconds: number) => void
+  } = {},
+): Promise<{ count: number; voters: PollVoterEntry[] }> {
+  const { signal, limit = 100, onFloodWait } = options
+  const peer = await withFloodWaitRetry(() => client.resolvePeer(dialogId), {
+    signal,
+    onFloodWait,
+  })
+
+  const res = await withFloodWaitRetry(
+    () =>
+      client.call({
+        _: 'messages.getPollVotes',
+        peer,
+        id: messageId,
+        limit,
+      }),
+    { signal, onFloodWait },
+  )
+
+  const userMap = new Map<number, tl.RawUser>()
+  for (const u of res.users) {
+    if (u._ === 'user') userMap.set(u.id, u)
+  }
+  const chatMap = new Map<number, tl.TypeChat>()
+  for (const c of res.chats) {
+    if ('id' in c) chatMap.set(c.id, c)
+  }
+
+  const voters: PollVoterEntry[] = res.votes.map((vote) => {
+    let voterId = 0
+    let voterName = 'Telegram User'
+    let voterUsername: string | null = null
+
+    if (vote.peer._ === 'peerUser') {
+      voterId = vote.peer.userId
+      const u = userMap.get(voterId)
+      if (u) {
+        voterName = [u.firstName, u.lastName].filter(Boolean).join(' ') || u.username || 'User'
+        voterUsername = u.username ?? null
+      }
+    } else if (vote.peer._ === 'peerChannel' || vote.peer._ === 'peerChat') {
+      voterId =
+        vote.peer._ === 'peerChannel' ? vote.peer.channelId : vote.peer.chatId
+      const c = chatMap.get(voterId)
+      if (c && 'title' in c) {
+        voterName = c.title || 'Chat'
+        voterUsername = 'username' in c && typeof c.username === 'string' ? c.username : null
+      }
+    }
+
+    let optionDataHexes: string[] = []
+    if (vote._ === 'messagePeerVote') {
+      optionDataHexes = [bytesToHex(vote.option)]
+    } else if (vote._ === 'messagePeerVoteMultiple') {
+      optionDataHexes = vote.options.map((opt) => bytesToHex(opt))
+    }
+
+    return {
+      voterId,
+      voterName,
+      voterUsername,
+      optionDataHexes,
+      date: new Date(vote.date * 1000),
+    }
+  })
+
+  return {
+    count: res.count,
+    voters,
+  }
 }

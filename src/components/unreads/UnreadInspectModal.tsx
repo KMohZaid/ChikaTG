@@ -1,5 +1,6 @@
 import type { TelegramClient } from '@mtcute/web'
 import {
+  AlertTriangle,
   Archive,
   BarChart3,
   CheckCheck,
@@ -11,6 +12,7 @@ import {
   Play,
   RefreshCw,
   Sticker,
+  Users,
   X,
 } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
@@ -21,8 +23,11 @@ import { isAbortError } from '../../telegram/flood-wait'
 import type { CachedDialog, DialogKind } from '../../telegram/types'
 import {
   buildTelegramMessageLink,
+  fetchPollVotesForMessage,
   fetchUnreadMessagesForDialog,
   markDialogUnreadsAsRead,
+  markSingleMessageContentsAsRead,
+  type PollVoterEntry,
   type UnreadMessageItem,
   type UnreadMetric,
 } from '../../telegram/unreads'
@@ -38,6 +43,17 @@ interface UnreadInspectModalProps {
   onSyncCount?: (dialogId: number, count: number) => void
   onMarkedAsRead: (dialogId: number) => void
   onClose: () => void
+}
+
+type PendingMarkConfirm =
+  | { mode: 'all' }
+  | { mode: 'single'; item: UnreadMessageItem }
+
+interface PollVotesState {
+  loading: boolean
+  expanded: boolean
+  error: string | null
+  voters: PollVoterEntry[] | null
 }
 
 const METRIC_LABELS: Record<Exclude<UnreadMetric, 'messages'>, string> = {
@@ -88,6 +104,8 @@ export function UnreadInspectModal({
   const [senderAvatars, setSenderAvatars] = useState<Record<number, string>>({})
   const [mediaUrls, setMediaUrls] = useState<Record<number, string>>({})
   const [markingRead, setMarkingRead] = useState(false)
+  const [pendingConfirm, setPendingConfirm] = useState<PendingMarkConfirm | null>(null)
+  const [pollVotesMap, setPollVotesMap] = useState<Record<number, PollVotesState>>({})
   const [toastMessage, setToastMessage] = useState<string | null>(null)
 
   const showUnsupportedPlayToast = useCallback(() => {
@@ -120,7 +138,6 @@ export function UnreadInspectModal({
       setLoading(false)
       onSyncCount?.(dialog.id, res.totalCount)
 
-      // Hydrate sender avatars & photo/video thumbnails asynchronously
       const seenSenders = new Set<number>()
       for (const item of res.items) {
         if (controller.signal.aborted) break
@@ -183,19 +200,86 @@ export function UnreadInspectModal({
     }
   }, [mediaUrls])
 
-  const handleMarkAsRead = async () => {
+  const executeMarkAsRead = async (confirmTarget: PendingMarkConfirm) => {
     if (markingRead) return
     setMarkingRead(true)
     setError(null)
     try {
       const client = await getClient()
-      await markDialogUnreadsAsRead(client, dialog.id, metric)
-      onMarkedAsRead(dialog.id)
-      onClose()
+      if (confirmTarget.mode === 'all') {
+        await markDialogUnreadsAsRead(client, dialog.id, metric)
+        setPendingConfirm(null)
+        onMarkedAsRead(dialog.id)
+        onClose()
+        return
+      }
+
+      await markSingleMessageContentsAsRead(client, dialog.id, confirmTarget.item.id)
+      const nextItems = items.filter((it) => it.id !== confirmTarget.item.id)
+      setItems(nextItems)
+      setPendingConfirm(null)
+      onSyncCount?.(dialog.id, nextItems.length)
     } catch (err) {
       setError(friendlyTelegramError(err))
+      setPendingConfirm(null)
     } finally {
       setMarkingRead(false)
+    }
+  }
+
+  const handleTogglePollVotes = async (item: UnreadMessageItem) => {
+    const current = pollVotesMap[item.id]
+    if (current?.expanded) {
+      setPollVotesMap((prev) => ({
+        ...prev,
+        [item.id]: { ...prev[item.id], expanded: false },
+      }))
+      return
+    }
+
+    if (current?.voters) {
+      setPollVotesMap((prev) => ({
+        ...prev,
+        [item.id]: { ...prev[item.id], expanded: true },
+      }))
+      return
+    }
+
+    if (item.pollInfo && !item.pollInfo.isPublic) {
+      setPollVotesMap((prev) => ({
+        ...prev,
+        [item.id]: {
+          loading: false,
+          expanded: true,
+          error: 'This poll is anonymous, so Telegram does not expose who voted.',
+          voters: null,
+        },
+      }))
+      return
+    }
+
+    setPollVotesMap((prev) => ({
+      ...prev,
+      [item.id]: { loading: true, expanded: true, error: null, voters: null },
+    }))
+
+    try {
+      const client = await getClient()
+      const res = await fetchPollVotesForMessage(client, dialog.id, item.id)
+      setPollVotesMap((prev) => ({
+        ...prev,
+        [item.id]: { loading: false, expanded: true, error: null, voters: res.voters },
+      }))
+    } catch (err) {
+      setPollVotesMap((prev) => ({
+        ...prev,
+        [item.id]: {
+          loading: false,
+          expanded: true,
+          error: friendlyTelegramError(err),
+          voters: null,
+        },
+      }))
     }
   }
 
@@ -218,6 +302,95 @@ export function UnreadInspectModal({
       messages,
     }))
   }, [dialog.kind, items, topicsById])
+
+  const renderConfirmCrossWarning = (confirmTarget: PendingMarkConfirm) => {
+    if (metric === 'pollVotes') {
+      if (confirmTarget.mode === 'single') {
+        const reactions = confirmTarget.item.unreadReactions
+        if (reactions.length === 0 && dialog.unreadReactionsCount <= 0) return null
+        return (
+          <div className="mt-3 space-y-2 rounded-2xl border border-amber-500/35 bg-amber-500/10 p-3 text-xs text-amber-100">
+            <div className="flex items-center gap-1.5 font-semibold text-amber-300">
+              <AlertTriangle className="size-4 shrink-0" />
+              <span>Unread reactions on this message — as possibly those will get read too</span>
+            </div>
+            {reactions.length > 0 ? (
+              <div className="flex flex-wrap gap-1.5">
+                {reactions.map((r, idx) => (
+                  <span
+                    key={`${r.reactorId}:${r.emoji}:${idx}`}
+                    className="inline-flex items-center gap-1 rounded-full border border-amber-500/30 bg-zinc-950/70 px-2 py-0.5 text-zinc-100"
+                  >
+                    <span>{r.emoji}</span>
+                    <span>{r.reactorName}</span>
+                    {r.reactorUsername && <span className="text-zinc-400">@{r.reactorUsername}</span>}
+                  </span>
+                ))}
+              </div>
+            ) : (
+              <p className="text-amber-200/90">
+                This chat also has {dialog.unreadReactionsCount} unread reaction(s).
+              </p>
+            )}
+          </div>
+        )
+      }
+
+      if (dialog.unreadReactionsCount > 0) {
+        return (
+          <div className="mt-3 flex items-start gap-2 rounded-2xl border border-amber-500/35 bg-amber-500/10 p-3 text-xs text-amber-100">
+            <AlertTriangle className="mt-0.5 size-4 shrink-0 text-amber-300" />
+            <span>
+              This chat also has <strong>{dialog.unreadReactionsCount}</strong> unread reaction(s)
+              — as possibly those will get read too.
+            </span>
+          </div>
+        )
+      }
+    }
+
+    if (metric === 'reactions') {
+      if (confirmTarget.mode === 'single') {
+        const poll = confirmTarget.item.pollInfo
+        if (!poll && dialog.unreadPollVotesCount <= 0) return null
+        return (
+          <div className="mt-3 space-y-1.5 rounded-2xl border border-amber-500/35 bg-amber-500/10 p-3 text-xs text-amber-100">
+            <div className="flex items-center gap-1.5 font-semibold text-amber-300">
+              <AlertTriangle className="size-4 shrink-0" />
+              <span>Poll votes on this message — as possibly those will get read too</span>
+            </div>
+            {poll ? (
+              <div className="space-y-1 text-amber-100">
+                <p className="font-medium">{poll.question}</p>
+                <p className="text-amber-200/90">
+                  {poll.totalVoters} total vote(s)
+                  {poll.hasUnreadVotes ? ' · includes unread poll votes' : ''}
+                </p>
+              </div>
+            ) : (
+              <p className="text-amber-200/90">
+                This chat also has {dialog.unreadPollVotesCount} unread poll vote(s).
+              </p>
+            )}
+          </div>
+        )
+      }
+
+      if (dialog.unreadPollVotesCount > 0) {
+        return (
+          <div className="mt-3 flex items-start gap-2 rounded-2xl border border-amber-500/35 bg-amber-500/10 p-3 text-xs text-amber-100">
+            <AlertTriangle className="mt-0.5 size-4 shrink-0 text-amber-300" />
+            <span>
+              This chat also has <strong>{dialog.unreadPollVotesCount}</strong> unread poll vote(s)
+              — as possibly those will get read too.
+            </span>
+          </div>
+        )
+      }
+    }
+
+    return null
+  }
 
   const modal = (
     <div
@@ -264,7 +437,7 @@ export function UnreadInspectModal({
             <button
               type="button"
               disabled={markingRead}
-              onClick={() => void handleMarkAsRead()}
+              onClick={() => setPendingConfirm({ mode: 'all' })}
               className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-3 py-2 text-xs font-semibold text-white transition hover:bg-emerald-500 disabled:opacity-50"
             >
               {markingRead ? (
@@ -272,7 +445,7 @@ export function UnreadInspectModal({
               ) : (
                 <CheckCheck className="size-3.5" />
               )}
-              <span>Mark as read</span>
+              <span>Mark all read</span>
             </button>
 
             <button
@@ -292,7 +465,9 @@ export function UnreadInspectModal({
           {loading ? (
             <div className="flex flex-col items-center justify-center gap-3 py-12 text-center">
               <DashRing className="size-10 text-blue-400" />
-              <p className="text-sm text-zinc-300">Loading {METRIC_LABELS[metric].toLowerCase()}...</p>
+              <p className="text-sm text-zinc-300">
+                Loading {METRIC_LABELS[metric].toLowerCase()}...
+              </p>
             </div>
           ) : error ? (
             <div className="space-y-3 rounded-2xl border border-red-500/35 bg-red-500/10 p-4 text-sm text-red-200">
@@ -330,6 +505,7 @@ export function UnreadInspectModal({
                       const msgUrl = buildTelegramMessageLink(dialog, item.id)
                       const mediaUrl = mediaUrls[item.id]
                       const senderAvatar = item.senderId ? senderAvatars[item.senderId] : undefined
+                      const votesState = pollVotesMap[item.id]
 
                       return (
                         <article
@@ -337,7 +513,7 @@ export function UnreadInspectModal({
                           className="space-y-3 rounded-2xl border border-zinc-800 bg-zinc-950 p-4"
                         >
                           {/* Sender row */}
-                          <div className="flex items-start justify-between gap-3">
+                          <div className="flex flex-wrap items-start justify-between gap-2">
                             <div className="flex min-w-0 items-center gap-2.5">
                               <Avatar name={item.senderName} src={senderAvatar} size="sm" />
                               <div className="min-w-0">
@@ -357,15 +533,27 @@ export function UnreadInspectModal({
                               </div>
                             </div>
 
-                            <a
-                              href={msgUrl}
-                              target="_blank"
-                              rel="noopener noreferrer"
-                              className="inline-flex shrink-0 items-center gap-1 rounded-xl border border-zinc-700 bg-zinc-900 px-2.5 py-1.5 text-xs font-semibold text-zinc-200 transition hover:border-blue-500 hover:bg-blue-600 hover:text-white"
-                            >
-                              <span>Open in chat</span>
-                              <ExternalLink className="size-3" />
-                            </a>
+                            <div className="flex shrink-0 flex-wrap items-center gap-1.5">
+                              <button
+                                type="button"
+                                disabled={markingRead}
+                                onClick={() => setPendingConfirm({ mode: 'single', item })}
+                                className="inline-flex items-center gap-1 rounded-xl border border-emerald-500/40 bg-emerald-500/15 px-2.5 py-1.5 text-xs font-semibold text-emerald-300 transition hover:bg-emerald-600 hover:text-white disabled:opacity-50"
+                              >
+                                <CheckCheck className="size-3.5" />
+                                <span>Mark read</span>
+                              </button>
+
+                              <a
+                                href={msgUrl}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="inline-flex items-center gap-1 rounded-xl border border-zinc-700 bg-zinc-900 px-2.5 py-1.5 text-xs font-semibold text-zinc-200 transition hover:border-blue-500 hover:bg-blue-600 hover:text-white"
+                              >
+                                <span>Open in chat</span>
+                                <ExternalLink className="size-3" />
+                              </a>
+                            </div>
                           </div>
 
                           {/* Media preview */}
@@ -448,17 +636,119 @@ export function UnreadInspectModal({
                             </button>
                           )}
 
-                          {item.mediaKind === 'poll' && (
-                            <div className="flex items-start gap-2.5 rounded-xl border border-zinc-800 bg-zinc-900 px-3.5 py-2.5">
-                              <BarChart3 className="mt-0.5 size-4 shrink-0 text-blue-400" />
-                              <div className="min-w-0">
-                                <p className="text-[11px] font-semibold uppercase tracking-wide text-zinc-400">
-                                  Poll
-                                </p>
-                                <p className="text-sm font-medium text-zinc-100">
-                                  {item.pollQuestion || 'Poll message'}
-                                </p>
+                          {item.mediaKind === 'poll' && item.pollInfo && (
+                            <div className="space-y-3 rounded-xl border border-zinc-800 bg-zinc-900 p-3.5">
+                              <div className="flex items-start justify-between gap-2">
+                                <div className="flex min-w-0 items-start gap-2">
+                                  <BarChart3 className="mt-0.5 size-4 shrink-0 text-blue-400" />
+                                  <div className="min-w-0">
+                                    <p className="text-[11px] font-semibold uppercase tracking-wide text-zinc-400">
+                                      {item.pollInfo.isQuiz ? 'Quiz' : 'Poll'} ·{' '}
+                                      {item.pollInfo.isPublic ? 'Public' : 'Anonymous'} ·{' '}
+                                      {item.pollInfo.totalVoters.toLocaleString()} vote
+                                      {item.pollInfo.totalVoters === 1 ? '' : 's'}
+                                    </p>
+                                    <p className="mt-0.5 text-sm font-semibold text-zinc-100">
+                                      {item.pollInfo.question}
+                                    </p>
+                                  </div>
+                                </div>
+
+                                <button
+                                  type="button"
+                                  onClick={() => void handleTogglePollVotes(item)}
+                                  className="inline-flex shrink-0 items-center gap-1 rounded-xl border border-zinc-700 bg-zinc-950 px-2.5 py-1.5 text-xs font-semibold text-zinc-200 transition hover:border-blue-500 hover:text-white"
+                                >
+                                  <Users className="size-3.5 text-blue-400" />
+                                  <span>{votesState?.expanded ? 'Hide Votes' : 'View Votes'}</span>
+                                </button>
                               </div>
+
+                              <div className="space-y-2">
+                                {item.pollInfo.options.map((opt) => {
+                                  const total = Math.max(item.pollInfo?.totalVoters ?? 0, 1)
+                                  const pct =
+                                    (item.pollInfo?.totalVoters ?? 0) > 0
+                                      ? Math.round((opt.voters / total) * 100)
+                                      : 0
+                                  return (
+                                    <div
+                                      key={opt.dataHex}
+                                      className="space-y-1 rounded-lg border border-zinc-800/80 bg-zinc-950/70 px-3 py-2"
+                                    >
+                                      <div className="flex items-center justify-between gap-2 text-xs">
+                                        <span className="font-medium text-zinc-100">
+                                          {opt.text}
+                                          {opt.chosen && (
+                                            <span className="ml-1.5 text-[10px] font-semibold text-blue-400">
+                                              (You)
+                                            </span>
+                                          )}
+                                        </span>
+                                        <span className="shrink-0 tabular-nums text-zinc-300">
+                                          {opt.voters.toLocaleString()} ({pct}%)
+                                        </span>
+                                      </div>
+                                      <div className="h-1.5 w-full overflow-hidden rounded-full bg-zinc-800">
+                                        <div
+                                          className="h-full rounded-full bg-blue-500 transition-[width] duration-300"
+                                          style={{ width: `${pct}%` }}
+                                        />
+                                      </div>
+                                    </div>
+                                  )
+                                })}
+                              </div>
+
+                              {votesState?.expanded && (
+                                <div className="space-y-2 border-t border-zinc-800 pt-2.5 text-xs">
+                                  {votesState.loading ? (
+                                    <div className="flex items-center gap-2 text-zinc-400">
+                                      <DashRing className="size-4 text-blue-400" />
+                                      <span>Loading voters...</span>
+                                    </div>
+                                  ) : votesState.error ? (
+                                    <p className="text-amber-300">{votesState.error}</p>
+                                  ) : !votesState.voters || votesState.voters.length === 0 ? (
+                                    <p className="text-zinc-400">No public votes recorded yet.</p>
+                                  ) : (
+                                    <div className="max-h-48 space-y-1.5 overflow-y-auto pr-1">
+                                      {votesState.voters.map((voter, idx) => {
+                                        const chosenLabels = voter.optionDataHexes
+                                          .map(
+                                            (hex) =>
+                                              item.pollInfo?.options.find((o) => o.dataHex === hex)
+                                                ?.text ?? null,
+                                          )
+                                          .filter((t): t is string => Boolean(t))
+
+                                        return (
+                                          <div
+                                            key={`${voter.voterId}:${idx}`}
+                                            className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-zinc-950/70 px-2.5 py-1.5"
+                                          >
+                                            <div className="min-w-0">
+                                              <span className="font-medium text-zinc-100">
+                                                {voter.voterName}
+                                              </span>
+                                              {voter.voterUsername && (
+                                                <span className="ml-1.5 text-zinc-400">
+                                                  @{voter.voterUsername}
+                                                </span>
+                                              )}
+                                            </div>
+                                            {chosenLabels.length > 0 && (
+                                              <span className="rounded-full bg-blue-500/15 px-2 py-0.5 text-[11px] font-medium text-blue-300">
+                                                {chosenLabels.join(', ')}
+                                              </span>
+                                            )}
+                                          </div>
+                                        )
+                                      })}
+                                    </div>
+                                  )}
+                                </div>
+                              )}
                             </div>
                           )}
 
@@ -523,6 +813,59 @@ export function UnreadInspectModal({
           )}
         </div>
       </div>
+
+      {/* Mark as read confirmation dialog */}
+      {pendingConfirm && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="mark-read-confirm-title"
+          className="fixed inset-0 z-[55] flex items-center justify-center overscroll-contain bg-black/70 p-4 backdrop-blur-sm"
+          onClick={(e) => {
+            if (e.target === e.currentTarget && !markingRead) {
+              setPendingConfirm(null)
+            }
+          }}
+        >
+          <div className="w-full max-w-md rounded-3xl border border-zinc-800 bg-zinc-900 p-6 shadow-2xl">
+            <h3 id="mark-read-confirm-title" className="font-heading text-xl text-zinc-50">
+              {pendingConfirm.mode === 'all' ? 'Mark all as read?' : 'Mark message as read?'}
+            </h3>
+
+            <p className="mt-2 text-sm leading-relaxed text-zinc-300">
+              {pendingConfirm.mode === 'all'
+                ? `This will mark all ${METRIC_LABELS[metric].toLowerCase()} in ${dialog.title} as read.`
+                : `This will mark message #${pendingConfirm.item.id} as read.`}
+            </p>
+
+            {renderConfirmCrossWarning(pendingConfirm)}
+
+            <div className="mt-5 flex items-center justify-end gap-2.5">
+              <button
+                type="button"
+                disabled={markingRead}
+                onClick={() => setPendingConfirm(null)}
+                className="rounded-xl border border-zinc-700 bg-zinc-950 px-4 py-2 text-sm font-semibold text-zinc-200 transition hover:bg-zinc-800 disabled:opacity-50"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={markingRead}
+                onClick={() => void executeMarkAsRead(pendingConfirm)}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-4 py-2 text-sm font-semibold text-white transition hover:bg-emerald-500 disabled:opacity-50"
+              >
+                {markingRead ? (
+                  <DashRing className="size-4 text-white" />
+                ) : (
+                  <CheckCheck className="size-4" />
+                )}
+                <span>Confirm</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Bottom-right playback notice */}
       {toastMessage && (
